@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FrontDesk AI — Demo</title>
+<meta name="description" content="FrontDesk AI demo: a simulated AI receptionist for small businesses. Sample data, simulated calls only.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip-link" href="#simulator">Skip to the call simulator</a>
+
+<div class="demo-banner" role="note">
+  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+  <span><strong>DEMO</strong> — Sample data and simulated calls only. Nothing here is a real phone call, and data is saved only in this browser.</span>
+</div>
+<div id="storageBanner" class="storage-banner" role="alert" hidden>
+  Browser storage is unavailable, so this demo is running in memory only. Your changes will be lost when you close the tab.
+</div>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+    </span>
+    <div>
+      <p class="brand-name">FrontDesk AI</p>
+      <p class="brand-sub" id="brandSub">AI receptionist demo</p>
+    </div>
+  </div>
+  <div class="topbar-actions">
+    <button id="themeToggle" class="btn btn-ghost" type="button" aria-label="Switch colour theme">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      <span>Theme</span>
+    </button>
+    <button id="resetDemo" class="btn btn-ghost" type="button">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+      <span>Reset demo</span>
+    </button>
+  </div>
+</header>
+
+<main class="layout">
+  <!-- Stats -->
+  <section class="stats" aria-label="Today at a glance">
+    <article class="card stat">
+      <p class="stat-label"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg> Calls today</p>
+      <p class="stat-value" id="statCalls">0</p>
+    </article>
+    <article class="card stat">
+      <p class="stat-label"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg> Appointments booked</p>
+      <p class="stat-value" id="statBooked">0</p>
+    </article>
+    <article class="card stat">
+      <p class="stat-label"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg> Warm transfers</p>
+      <p class="stat-value" id="statTransfers">0</p>
+    </article>
+    <article class="card stat">
+      <p class="stat-label"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/><path d="M12 8v4l2 2"/></svg> Callbacks pending</p>
+      <p class="stat-value" id="statCallbacks">0</p>
+    </article>
+  </section>
+
+  <div class="desk-grid">
+    <!-- Simulator -->
+    <section class="card simulator" id="simulator" aria-labelledby="simTitle">
+      <div class="card-head">
+        <div>
+          <h1 id="simTitle">Simulate an incoming call</h1>
+          <p class="helper">You play the caller. The agent greets, asks for consent, collects the details, then books a slot or briefs the owner for a warm transfer.</p>
+        </div>
+        <span class="pill pill-demo">Simulated</span>
+      </div>
+
+      <div class="persona-row" role="group" aria-label="Caller presets">
+        <span class="persona-label">Try a caller:</span>
+        <button class="btn btn-chip persona-btn" type="button" data-persona="new">New enquiry</button>
+        <button class="btn btn-chip persona-btn" type="button" data-persona="urgent">Urgent issue</button>
+        <button class="btn btn-chip persona-btn" type="button" data-persona="returning">Returning caller</button>
+      </div>
+
+      <div id="callIdle" class="call-idle">
+        <p>No call in progress.</p>
+        <button id="startCall" class="btn btn-primary btn-large" type="button">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+          Simulate incoming call
+        </button>
+        <label class="voice-toggle">
+          <input type="checkbox" id="voiceToggle">
+          <span>Speak agent lines aloud (browser voice)</span>
+        </label>
+        <p class="helper" id="voiceHelp" hidden>This browser has no speech synthesis, so voice is unavailable.</p>
+      </div>
+
+      <div id="callLive" hidden>
+        <div class="call-status">
+          <span class="call-dot" aria-hidden="true"></span>
+          <span id="callStatusText">On a simulated call</span>
+          <span class="call-step" id="callStepText"></span>
+          <button id="endCall" class="btn btn-quiet" type="button">End call</button>
+        </div>
+        <ol id="transcript" class="transcript" aria-live="polite" aria-label="Call transcript"></ol>
+        <div id="typingRow" class="typing-row" hidden><span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span><span id="typingText">Agent is replying…</span></div>
+
+        <div id="slotPicker" class="slot-picker" hidden>
+          <p class="slot-title" id="slotTitle">Pick an appointment slot</p>
+          <div id="slotGroups"></div>
+          <p class="field-error" id="slotError" role="alert" hidden></p>
+        </div>
+
+        <div id="chips" class="chips" role="group" aria-label="Quick replies"></div>
+
+        <form id="answerForm" class="answer-form">
+          <label class="sr-only" for="answerInput">Your answer as the caller</label>
+          <input id="answerInput" type="text" autocomplete="off" placeholder="Type the caller's answer, then Send">
+          <button id="sendAnswer" class="btn btn-primary" type="submit" disabled>Send</button>
+        </form>
+        <p class="field-error" id="answerError" role="alert" hidden></p>
+      </div>
+
+      <div id="briefingCard" class="briefing" hidden>
+        <div class="briefing-head">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          <h2>Owner briefing — before you pick up</h2>
+        </div>
+        <dl id="briefingBody" class="briefing-body"></dl>
+        <p class="helper">In the live product this briefing is spoken to the owner before the caller is connected. Here it is shown as a card.</p>
+        <button id="closeBriefing" class="btn btn-secondary" type="button">Close briefing</button>
+      </div>
+
+      <div id="callOutcome" class="outcome" hidden></div>
+    </section>
+
+    <!-- Customizer -->
+    <section class="card customizer" aria-labelledby="bizTitle">
+      <div class="card-head">
+        <div>
+          <h2 id="bizTitle">Business settings</h2>
+          <p class="helper">Customise the demo business. Saving updates the greeting, services and appointment slots everywhere.</p>
+        </div>
+      </div>
+      <form id="bizForm" novalidate>
+        <div class="field">
+          <label for="bizName">Business name</label>
+          <input id="bizName" type="text" required maxlength="60">
+          <p class="field-error" id="bizNameError" role="alert" hidden>Enter a business name.</p>
+        </div>
+        <div class="field">
+          <label for="bizType">Business type</label>
+          <select id="bizType">
+            <option value="clinic">Clinic</option>
+            <option value="salon">Salon</option>
+            <option value="real-estate">Real estate</option>
+            <option value="coaching">Coaching</option>
+            <option value="custom">Custom</option>
+          </select>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="bizOpen">Opens</label>
+            <input id="bizOpen" type="time" required>
+          </div>
+          <div class="field">
+            <label for="bizClose">Closes</label>
+            <input id="bizClose" type="time" required>
+          </div>
+        </div>
+        <p class="field-error" id="bizHoursError" role="alert" hidden>Closing time must be after opening time.</p>
+        <div class="field">
+          <label for="bizServices">Services, one per line</label>
+          <textarea id="bizServices" rows="4" maxlength="600"></textarea>
+          <p class="helper">These become the quick-reply choices in the simulator.</p>
+        </div>
+        <div class="field">
+          <label for="bizTransfer">Transfer-to number (owner)</label>
+          <input id="bizTransfer" type="tel" placeholder="+91 98XXX XXXXX" maxlength="20">
+          <p class="helper">Shown masked. In the live product this number is never the public number — it is only the warm-transfer target.</p>
+          <p class="transfer-display">Current target: <strong id="transferMasked">—</strong></p>
+        </div>
+        <button class="btn btn-primary" type="submit">Save business settings</button>
+        <p class="success-note" id="bizSaved" role="status" hidden>Saved. The greeting, services and slots now use these settings.</p>
+      </form>
+    </section>
+  </div>
+
+  <!-- Logs -->
+  <section class="card logs" aria-labelledby="logsTitle">
+    <div class="card-head wrap">
+      <div>
+        <h2 id="logsTitle">Call logs</h2>
+        <p class="helper">Every simulated call, mirroring the real backend: lookup, save with consent, close with an outcome. Callers who decline consent appear as an anonymous line only.</p>
+      </div>
+      <div class="log-actions">
+        <button id="exportCsv" class="btn btn-secondary" type="button">Export CSV</button>
+        <button id="exportJson" class="btn btn-secondary" type="button">Export JSON</button>
+        <button id="clearLogs" class="btn btn-danger-quiet" type="button">Clear logs</button>
+      </div>
+    </div>
+    <div class="log-tools">
+      <label class="sr-only" for="logSearch">Search call logs</label>
+      <input id="logSearch" type="search" placeholder="Search name, phone, reason or summary">
+      <label class="sr-only" for="logFilter">Filter by outcome</label>
+      <select id="logFilter">
+        <option value="all">All outcomes</option>
+        <option value="booked">Booked</option>
+        <option value="transferred">Transferred</option>
+        <option value="callback">Callback promised</option>
+        <option value="no-consent">No consent</option>
+        <option value="ended">Ended early</option>
+      </select>
+    </div>
+    <div id="logEmpty" class="empty-state" hidden>
+      <h3>No calls logged yet</h3>
+      <p>Run a simulated call and it will appear here with its summary and outcome.</p>
+      <button class="btn btn-primary js-goto-sim" type="button">Simulate a call</button>
+    </div>
+    <div id="logNoMatch" class="empty-state" hidden>
+      <h3>No calls match that search</h3>
+      <p>Try a different name, number or outcome filter.</p>
+    </div>
+    <div class="table-wrap" id="logTableWrap">
+      <table class="log-table">
+        <thead><tr><th scope="col">When</th><th scope="col">Caller</th><th scope="col">Reason</th><th scope="col">Outcome</th><th scope="col">Consent</th><th scope="col"><span class="sr-only">Details</span></th></tr></thead>
+        <tbody id="logBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Appointments -->
+  <section class="card appointments" aria-labelledby="apptTitle">
+    <div class="card-head">
+      <div>
+        <h2 id="apptTitle">Appointments</h2>
+        <p class="helper">Booked slots from simulated calls, grouped by day. Cancelling frees the slot straight away.</p>
+      </div>
+    </div>
+    <div id="apptEmpty" class="empty-state" hidden>
+      <h3>No appointments yet</h3>
+      <p>Book one through a simulated call and it will appear here.</p>
+      <button class="btn btn-primary js-goto-sim" type="button">Simulate a call</button>
+    </div>
+    <div id="apptGroups"></div>
+  </section>
+
+  <footer class="foot">
+    <p>FrontDesk AI demo — simulated calls, sample data, saved only in this browser. The real voice backend (LiveKit + Fish Audio) is in the <code>backend/</code> folder of this repo, ready for the VPS deploy.</p>
+  </footer>
+</main>
+
+<div id="toast" class="toast" role="status" hidden></div>
+
+<div id="confirmModal" class="modal-backdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <h2 id="confirmTitle">Are you sure?</h2>
+    <p id="confirmText"></p>
+    <div class="modal-actions">
+      <button id="confirmCancel" class="btn btn-secondary" type="button">Keep it</button>
+      <button id="confirmOk" class="btn btn-danger" type="button">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

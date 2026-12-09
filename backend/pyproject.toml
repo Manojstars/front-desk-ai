@@ -1,0 +1,14 @@
+[project]
+name = "ai-front-desk"
+version = "0.1.0"
+description = "AI Front Desk — voice agent that answers in your cloned voice, collects context, remembers callers, and warm-transfers to you briefed. Built from Angus Sewell's guide."
+requires-python = ">=3.10"
+dependencies = [
+    "livekit-agents[fishaudio]>=1.7",
+    "psycopg[binary]>=3.2",
+    "psycopg-pool>=3.2",
+    "python-dotenv>=1.0",
+]
+
+[tool.uv]
+package = false
