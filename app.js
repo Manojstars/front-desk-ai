@@ -1269,6 +1269,8 @@ function openHelp(invoker){ helpInvoker = invoker || document.activeElement; $("
 function closeHelp(){ $("helpModal").hidden = true; if(helpInvoker && document.contains(helpInvoker)) helpInvoker.focus(); helpInvoker = null; }
 $("shortcutsBtn").addEventListener("click", (ev)=> openHelp(ev.currentTarget));
 $("helpClose").addEventListener("click", closeHelp);
+$("helpModal").addEventListener("click", e=>{ if(e.target===$("helpModal")) closeHelp(); });
+$("confirmModal").addEventListener("click", e=>{ if(e.target===$("confirmModal")) closeConfirm(); });
 $("helpModal").addEventListener("keydown", e=>{
   if(e.key!=="Tab") return;
   e.preventDefault(); $("helpClose").focus();

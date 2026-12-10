@@ -106,3 +106,9 @@ All 16 fix items from the two re-score reports were implemented and re-checked: 
 - `TZ=Asia/Kolkata node tests/run-tests.mjs` → `All 111 assertions passed.` (previously failed at test 2)
 
 Bonus stress runs `TZ=Pacific/Kiritimati`, `TZ=America/New_York` and `TZ=Australia/Sydney` also pass 111/111. Invariants re-verified after the fix: `node --check app.js` clean, zero external URLs in all project files, `backend/` byte-untouched (`backend/agent.py` md5 identical to `~/workspace/ai-front-desk/agent.py`).
+
+## Post-live bug fix (2026-12-10, reported by Manu from the live page)
+
+**Bug:** the Keyboard shortcuts modal was visible on page load and could not be dismissed — Close and Esc appeared dead, blocking the page.
+**Root cause:** `.modal-backdrop{display:grid}` in style.css overrides the browser's default `[hidden]{display:none}` rule, so every `hidden` modal rendered anyway; setting `hidden=true` changed nothing visually. The same defect affected the confirm modal and other `hidden` elements with author `display` rules (typing row, call panels). It escaped the panel and the logic tests because nothing rendered the CSS — and it was visible in the parent's own live-check screenshot before Manu reported it; that signal was missed.
+**Fix:** global `[hidden]{display:none!important}` in style.css; backdrop click-to-close added for both modals (Close button and Esc already worked at the JS level). Regression guards added as tests §25 (assertions 112–114): suite now 114/114, re-verified in plain and Asia/Kolkata runs by the parent.

@@ -241,4 +241,17 @@ eq(isUrgentText("just a routine visit"), false, "isUrgentText ignores routine te
   ok(rescheduleAppointment(s3, rb.appointment.id, {date:openDay.date, time:"11:00"}, at0800).ok, "regression: same reschedule succeeds under injected 08:00");
 }
 
+// 25: stuck-modal regression (2026-12-10 live bug): .modal-backdrop sets display:grid,
+// which overrides the UA [hidden] rule — both modals rendered on load and Close appeared
+// dead. Guard: the stylesheet must carry the global [hidden] override, and both modals
+// must have backdrop click-to-close wired in app.js.
+{
+  const fs = await import("node:fs");
+  const css = fs.readFileSync(new URL("../style.css", import.meta.url), "utf8");
+  ok(/\[hidden\]\s*\{\s*display:\s*none\s*!important\s*\}/.test(css), "regression: style.css carries [hidden]{display:none!important} so modals/banners can actually hide");
+  const js = fs.readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  ok(js.includes('$("helpModal").addEventListener("click"'), "regression: help modal closes on backdrop click");
+  ok(js.includes('$("confirmModal").addEventListener("click"'), "regression: confirm modal closes on backdrop click");
+}
+
 console.log("\nAll "+n+" assertions passed.");

@@ -30,6 +30,7 @@ html[data-theme="dark"]{
   --shadow-2:0 2px 4px oklch(0.10 0.03 200 / .4),0 12px 32px oklch(0.10 0.03 200 / .35);
 }
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html{scroll-behavior:smooth}
 body{margin:0;font-family:var(--font);font-size:16px;line-height:1.5;background:var(--bg);color:var(--text)}
 h1,h2,h3{font-family:var(--font-display)} h1{font-size:28px;line-height:1.25;margin:0} h2{font-size:20px;line-height:1.25;margin:0} h3{font-size:16px;margin:0 0 4px}
