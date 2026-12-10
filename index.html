@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>FrontDesk AI — Demo</title>
 <meta name="description" content="FrontDesk AI demo: a simulated AI receptionist for small businesses. Sample data, simulated calls only.">
+<meta property="og:title" content="FrontDesk AI — an AI receptionist for small businesses">
+<meta property="og:description" content="Watch a simulated call: consent-first answering, appointment booking, callback queue and owner briefing. Browser demo with sample data.">
+<meta property="og:type" content="website">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -17,6 +20,9 @@
 <div id="storageBanner" class="storage-banner" role="alert" hidden>
   Browser storage is unavailable, so this demo is running in memory only. Your changes will be lost when you close the tab.
 </div>
+<div id="resetBanner" class="storage-banner" role="alert" hidden>
+  Your saved data was unreadable, so the demo was reset to sample data.
+</div>
 
 <header class="topbar">
   <div class="brand">
@@ -28,7 +34,13 @@
       <p class="brand-sub" id="brandSub">AI receptionist demo</p>
     </div>
   </div>
+  <div class="topbar-search">
+    <label class="sr-only" for="globalSearch">Search calls, appointments and callers</label>
+    <input id="globalSearch" type="search" placeholder="Search calls, appointments, callers…  ( / )" autocomplete="off">
+    <div id="searchResults" class="search-results" hidden></div>
+  </div>
   <div class="topbar-actions">
+    <button id="shortcutsBtn" class="btn btn-ghost" type="button">Shortcuts</button>
     <button id="themeToggle" class="btn btn-ghost" type="button" aria-label="Switch colour theme">
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
       <span>Theme</span>
@@ -41,24 +53,43 @@
 </header>
 
 <main class="layout">
+  <!-- Sales hero -->
+  <section class="hero card" aria-labelledby="heroTitle">
+    <h1 id="heroTitle">Never miss a customer call again.</h1>
+    <p class="hero-sub">FrontDesk AI is an AI receptionist for clinics, salons, property firms and coaching centres. It answers every call, asks for consent before saving anything, books appointments in your diary, and briefs you before transferring urgent callers.</p>
+    <ul class="hero-benefits">
+      <li>Every call answered — including after hours, when most enquiries are lost.</li>
+      <li>Bookings, callbacks and call logs kept in one desk — no notebook, no missed slips.</li>
+      <li>Consent-first: a caller's details are saved only when they say yes.</li>
+    </ul>
+    <div class="hero-actions">
+      <button id="watchCallHero" class="btn btn-primary btn-large" type="button">Watch a 60-second call</button>
+      <button id="tryItBtn" class="btn btn-secondary btn-large" type="button">Try it yourself</button>
+      <a class="btn btn-ghost btn-large" href="#pricing">See pricing</a>
+    </div>
+    <p class="helper">Demo build: calls are simulated in your browser. No real phone call happens here.</p>
+  </section>
+
   <!-- Stats -->
-  <section class="stats" aria-label="Today at a glance">
-    <article class="card stat">
-      <p class="stat-label"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg> Calls today</p>
-      <p class="stat-value" id="statCalls">0</p>
-    </article>
-    <article class="card stat">
-      <p class="stat-label"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg> Appointments booked</p>
-      <p class="stat-value" id="statBooked">0</p>
-    </article>
-    <article class="card stat">
-      <p class="stat-label"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg> Warm transfers</p>
-      <p class="stat-value" id="statTransfers">0</p>
-    </article>
-    <article class="card stat">
-      <p class="stat-label"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/><path d="M12 8v4l2 2"/></svg> Callbacks pending</p>
-      <p class="stat-value" id="statCallbacks">0</p>
-    </article>
+  <section aria-label="Today at a glance">
+    <div class="stats">
+      <article class="card stat"><p class="stat-label">Calls today</p><p class="stat-value" id="statCalls">0</p></article>
+      <article class="card stat"><p class="stat-label">Booked today</p><p class="stat-value" id="statBooked">0</p></article>
+      <article class="card stat"><p class="stat-label">Transfers today</p><p class="stat-value" id="statTransfers">0</p></article>
+      <article class="card stat"><p class="stat-label">Callbacks pending</p><p class="stat-value" id="statCallbacks">0</p></article>
+    </div>
+    <p class="helper">Includes labelled sample data — Reset restores it.</p>
+  </section>
+
+  <!-- Templates -->
+  <section class="card" aria-labelledby="templateTitle">
+    <div class="card-head"><div><h2 id="templateTitle">Start from your business type</h2><p class="helper">Each template loads a full sample business — staff, services with durations, sample calls, appointments and a callback. Switching replaces the demo data (you will be asked to confirm) and is labelled sample data.</p></div></div>
+    <div class="template-row">
+      <button type="button" class="btn btn-chip template-card" data-template="clinic">Clinic</button>
+      <button type="button" class="btn btn-chip template-card" data-template="salon">Salon</button>
+      <button type="button" class="btn btn-chip template-card" data-template="real-estate">Real estate</button>
+      <button type="button" class="btn btn-chip template-card" data-template="coaching">Coaching</button>
+    </div>
   </section>
 
   <div class="desk-grid">
@@ -66,28 +97,51 @@
     <section class="card simulator" id="simulator" aria-labelledby="simTitle">
       <div class="card-head">
         <div>
-          <h1 id="simTitle">Simulate an incoming call</h1>
-          <p class="helper">You play the caller. The agent greets, asks for consent, collects the details, then books a slot or briefs the owner for a warm transfer.</p>
+          <h2 id="simTitle">Simulate an incoming call</h2>
+          <p class="helper">You play the caller. The agent greets, asks what you need first — questions are answered with no consent asked; booking or speaking to the team asks for consent — then books a slot or briefs the owner for a warm transfer. Urgent callers can jump straight to a transfer.</p>
+          <p class="helper">Booking is FrontDesk AI's diary module. In this demo it runs in your browser; it joins the voice backend in the VPS phase.</p>
         </div>
         <span class="pill pill-demo">Simulated</span>
       </div>
 
       <div class="persona-row" role="group" aria-label="Caller presets">
         <span class="persona-label">Try a caller:</span>
-        <button class="btn btn-chip persona-btn" type="button" data-persona="new">New enquiry</button>
-        <button class="btn btn-chip persona-btn" type="button" data-persona="urgent">Urgent issue</button>
-        <button class="btn btn-chip persona-btn" type="button" data-persona="returning">Returning caller</button>
+        <button class="btn btn-chip persona-btn" type="button" data-persona="new" aria-pressed="false">New enquiry</button>
+        <button class="btn btn-chip persona-btn" type="button" data-persona="urgent" aria-pressed="false">Urgent issue</button>
+        <button class="btn btn-chip persona-btn" type="button" data-persona="returning" aria-pressed="false">Returning caller</button>
+        <button class="btn btn-chip persona-btn" type="button" data-persona="faq" aria-pressed="false">Just asking</button>
+      </div>
+      <div class="field">
+        <label for="customPhone">Caller ID for a custom call</label>
+        <input id="customPhone" type="tel" value="+91 98200 12345" maxlength="20">
+      </div>
+      <div class="sim-controls">
+        <label class="voice-toggle"><input type="checkbox" id="afterHoursToggle"><span>Simulate after-hours call</span></label>
+        <label class="field-inline">Script language
+          <select id="simLanguage"><option value="en">English</option><option value="hi">Hindi</option><option value="hinglish">Hinglish</option></select>
+        </label>
+      </div>
+      <p class="helper"><span class="note-chip">Script language demo — the live voice agent answers in English today; Hindi/Hinglish scripts are shown for review.</span></p>
+      <p class="helper" id="outsideNote" hidden></p>
+
+      <div id="ringPanel" class="ring-panel" hidden>
+        <p class="ring-title">Incoming call</p>
+        <p id="ringCaller">Incoming call</p>
+        <p class="helper">Ringing… The caller is looked up when you answer, before the greeting.</p>
+        <div class="appt-actions">
+          <button id="answerCallBtn" class="btn btn-primary" type="button">Answer</button>
+          <button id="declineCallBtn" class="btn btn-secondary" type="button">Decline</button>
+        </div>
       </div>
 
       <div id="callIdle" class="call-idle">
         <p>No call in progress.</p>
-        <button id="startCall" class="btn btn-primary btn-large" type="button">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
-          Simulate incoming call
-        </button>
+        <button id="startCall" class="btn btn-primary btn-large" type="button">Simulate incoming call</button>
+        <button id="watchCall" class="btn btn-secondary" type="button">Watch a 60-second call</button>
+        <button id="stopAutoplay" class="btn btn-danger-quiet" type="button" hidden>Stop auto-play</button>
         <label class="voice-toggle">
           <input type="checkbox" id="voiceToggle">
-          <span>Speak agent lines aloud (browser voice)</span>
+          <span>Read agent lines aloud (your browser's voice — not the product voice)</span>
         </label>
         <p class="helper" id="voiceHelp" hidden>This browser has no speech synthesis, so voice is unavailable.</p>
       </div>
@@ -96,14 +150,30 @@
         <div class="call-status">
           <span class="call-dot" aria-hidden="true"></span>
           <span id="callStatusText">On a simulated call</span>
+          <span class="call-timer" id="callTimer">00:00</span>
+          <span class="pill pill-demo" id="afterHoursTag" hidden>After-hours</span>
           <span class="call-step" id="callStepText"></span>
           <button id="endCall" class="btn btn-quiet" type="button">End call</button>
         </div>
         <ol id="transcript" class="transcript" aria-live="polite" aria-label="Call transcript"></ol>
-        <div id="typingRow" class="typing-row" hidden><span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span><span id="typingText">Agent is replying…</span></div>
+        <div id="typingRow" class="typing-row" hidden><span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span><span>Agent is replying…</span></div>
+
+        <div id="confirmPreview" class="confirm-preview" hidden>
+          <p class="slot-title">Confirmation preview</p>
+          <div class="msg-bubble" id="confirmPreviewText"></div>
+          <p class="helper">In the live product this confirmation is sent to the caller on WhatsApp/SMS. Not sent in this demo.</p>
+        </div>
+
+        <div id="transferPanel" class="transfer-panel" hidden>
+          <p class="slot-title">Transfer attempt (simulation choice)</p>
+          <div class="appt-actions">
+            <button id="ownerAnswers" class="btn btn-secondary" type="button">Owner answers</button>
+            <button id="ownerNoAnswer" class="btn btn-secondary" type="button">Owner doesn't answer</button>
+          </div>
+        </div>
 
         <div id="slotPicker" class="slot-picker" hidden>
-          <p class="slot-title" id="slotTitle">Pick an appointment slot</p>
+          <p class="slot-title">Pick an appointment slot</p>
           <div id="slotGroups"></div>
           <p class="field-error" id="slotError" role="alert" hidden></p>
         </div>
@@ -121,7 +191,7 @@
       <div id="briefingCard" class="briefing" hidden>
         <div class="briefing-head">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-          <h2>Owner briefing — before you pick up</h2>
+          <h3 id="briefingTitle" tabindex="-1">Owner briefing — before you pick up</h3>
         </div>
         <dl id="briefingBody" class="briefing-body"></dl>
         <p class="helper">In the live product this briefing is spoken to the owner before the caller is connected. Here it is shown as a card.</p>
@@ -131,64 +201,107 @@
       <div id="callOutcome" class="outcome" hidden></div>
     </section>
 
-    <!-- Customizer -->
-    <section class="card customizer" aria-labelledby="bizTitle">
-      <div class="card-head">
-        <div>
-          <h2 id="bizTitle">Business settings</h2>
-          <p class="helper">Customise the demo business. Saving updates the greeting, services and appointment slots everywhere.</p>
-        </div>
-      </div>
-      <form id="bizForm" novalidate>
-        <div class="field">
-          <label for="bizName">Business name</label>
-          <input id="bizName" type="text" required maxlength="60">
-          <p class="field-error" id="bizNameError" role="alert" hidden>Enter a business name.</p>
-        </div>
-        <div class="field">
-          <label for="bizType">Business type</label>
-          <select id="bizType">
-            <option value="clinic">Clinic</option>
-            <option value="salon">Salon</option>
-            <option value="real-estate">Real estate</option>
-            <option value="coaching">Coaching</option>
-            <option value="custom">Custom</option>
-          </select>
-        </div>
-        <div class="field-row">
-          <div class="field">
-            <label for="bizOpen">Opens</label>
-            <input id="bizOpen" type="time" required>
-          </div>
-          <div class="field">
-            <label for="bizClose">Closes</label>
-            <input id="bizClose" type="time" required>
-          </div>
-        </div>
-        <p class="field-error" id="bizHoursError" role="alert" hidden>Closing time must be after opening time.</p>
-        <div class="field">
-          <label for="bizServices">Services, one per line</label>
-          <textarea id="bizServices" rows="4" maxlength="600"></textarea>
-          <p class="helper">These become the quick-reply choices in the simulator.</p>
-        </div>
-        <div class="field">
-          <label for="bizTransfer">Transfer-to number (owner)</label>
-          <input id="bizTransfer" type="tel" placeholder="+91 98XXX XXXXX" maxlength="20">
-          <p class="helper">Shown masked. In the live product this number is never the public number — it is only the warm-transfer target.</p>
-          <p class="transfer-display">Current target: <strong id="transferMasked">—</strong></p>
-        </div>
-        <button class="btn btn-primary" type="submit">Save business settings</button>
-        <p class="success-note" id="bizSaved" role="status" hidden>Saved. The greeting, services and slots now use these settings.</p>
-      </form>
-    </section>
+    <!-- Right column -->
+    <div class="side-col">
+      <section class="card" aria-labelledby="setupTitle">
+        <div class="card-head"><div><h2 id="setupTitle">Setup checklist</h2><p class="helper">Progress is detected from what you actually do in the demo.</p></div><span class="pill pill-demo" id="setupPct">0%</span></div>
+        <div class="progress"><div class="progress-bar" id="setupProgress"></div></div>
+        <ul id="setupList" class="setup-list"></ul>
+      </section>
+
+      <section class="card" aria-labelledby="callbackTitle">
+        <div class="card-head"><div><h2 id="callbackTitle">Callback queue</h2><p class="helper">Promised callbacks, oldest due first. Marking one done lowers the pending count.</p></div></div>
+        <div id="callbackEmpty" class="empty-state" hidden><h3>No callbacks pending</h3><p>When the agent promises a callback, it appears here with a due time.</p></div>
+        <div id="callbackList"></div>
+        <form id="cbForm" class="stack-form">
+          <h3>Add a callback</h3>
+          <div class="field"><label for="cbName">Caller name</label><input id="cbName" type="text" maxlength="60" required></div>
+          <div class="field"><label for="cbPhone">Phone</label><input id="cbPhone" type="tel" maxlength="20"><p class="field-error" id="cbPhoneError" role="alert" hidden>That phone number doesn't look like a valid Indian mobile.</p></div>
+          <div class="field"><label for="cbReason">Reason</label><input id="cbReason" type="text" maxlength="120"></div>
+          <div class="field"><label for="cbDue">Due</label><input id="cbDue" type="datetime-local"></div>
+          <button class="btn btn-secondary" type="submit">Add callback</button>
+        </form>
+      </section>
+
+      <section class="card" aria-labelledby="directoryTitle">
+        <div class="card-head"><div><h2 id="directoryTitle">Caller directory</h2><p class="helper">Callers who consented to be saved, plus anyone who asked not to be. Select a caller for history, a note, or to forget them.</p></div></div>
+        <div id="directoryEmpty" class="empty-state" hidden><h3>No callers yet</h3><p>Consented callers appear here after a call.</p></div>
+        <div id="directoryList" class="directory-list"></div>
+        <div id="callerDetail" class="caller-detail" hidden></div>
+      </section>
+
+      <section class="card" aria-labelledby="analyticsTitle">
+        <div class="card-head"><div><h2 id="analyticsTitle">Analytics</h2><p class="helper">From this demo's data only.</p></div></div>
+        <div id="analyticsBody"></div>
+      </section>
+
+      <section class="card" aria-labelledby="roiTitle">
+        <div class="card-head"><div><h2 id="roiTitle">What is a missed call worth?</h2><p class="helper">Illustrative scenario — enter your own numbers.</p></div></div>
+        <div class="field"><label for="roiMissed">Missed calls per week</label><input id="roiMissed" type="number" min="0" value="10"></div>
+        <div class="field"><label for="roiValue">Average value of a booking (₹)</label><input id="roiValue" type="number" min="0" value="800"></div>
+        <p id="roiResult" class="helper"></p>
+      </section>
+    </div>
   </div>
+
+  <!-- Customizer -->
+  <section class="card customizer" aria-labelledby="bizTitle">
+    <div class="card-head"><div><h2 id="bizTitle">Business settings</h2><p class="helper">Customise the demo business. Saving updates the greeting, services, staff and appointment slots everywhere. Overnight hours (closing after midnight) are not modelled in this demo.</p></div></div>
+    <form id="bizForm" novalidate>
+      <div class="field"><label for="bizName">Business name</label><input id="bizName" type="text" required maxlength="60"><p class="field-error" id="bizNameError" role="alert" hidden>Enter a business name.</p></div>
+      <div class="field"><label for="bizType">Business type</label>
+        <select id="bizType"><option value="clinic">Clinic</option><option value="salon">Salon</option><option value="real-estate">Real estate</option><option value="coaching">Coaching</option><option value="custom">Custom</option></select>
+        <p class="helper">Choosing a different template type asks to confirm, then loads that template's full sample data.</p>
+      </div>
+      <div class="field-row">
+        <div class="field"><label for="bizOpen">Opens</label><input id="bizOpen" type="time" required></div>
+        <div class="field"><label for="bizClose">Closes</label><input id="bizClose" type="time" required></div>
+      </div>
+      <p class="field-error" id="bizHoursError" role="alert" hidden>Closing time must be after opening time.</p>
+      <div class="field-row">
+        <div class="field"><label for="bizBreakStart">Break starts</label><input id="bizBreakStart" type="time"></div>
+        <div class="field"><label for="bizBreakEnd">Break ends</label><input id="bizBreakEnd" type="time"></div>
+      </div>
+      <p class="field-error" id="bizBreakError" role="alert" hidden>Break end must be after break start.</p>
+      <fieldset class="field"><legend>Closed days</legend>
+        <div class="day-checks">
+          <label><input type="checkbox" name="closedDay" value="0"> Sun</label>
+          <label><input type="checkbox" name="closedDay" value="1"> Mon</label>
+          <label><input type="checkbox" name="closedDay" value="2"> Tue</label>
+          <label><input type="checkbox" name="closedDay" value="3"> Wed</label>
+          <label><input type="checkbox" name="closedDay" value="4"> Thu</label>
+          <label><input type="checkbox" name="closedDay" value="5"> Fri</label>
+          <label><input type="checkbox" name="closedDay" value="6"> Sat</label>
+        </div>
+      </fieldset>
+      <div class="field"><label for="bizHorizon">Booking window</label>
+        <select id="bizHorizon"><option value="3">Next 3 days</option><option value="7">Next 7 days</option><option value="14">Next 14 days</option></select>
+      </div>
+      <div class="field"><label>Staff</label><div id="staffList"></div><button id="addStaff" class="btn btn-secondary" type="button">Add staff member</button></div>
+      <div class="field"><label>Services and durations</label><div id="servicesList"></div><button id="addService" class="btn btn-secondary" type="button">Add service</button></div>
+      <div class="field"><label for="bizFees">Fees (used to answer fee questions)</label><textarea id="bizFees" rows="2" maxlength="300"></textarea></div>
+      <div class="field"><label for="bizAddress">Address</label><textarea id="bizAddress" rows="2" maxlength="300"></textarea></div>
+      <div class="field"><label for="bizDocuments">Documents to bring</label><textarea id="bizDocuments" rows="2" maxlength="300"></textarea></div>
+      <div class="field"><label for="bizGreeting">Greeting script</label><textarea id="bizGreeting" rows="2" maxlength="300"></textarea></div>
+      <div class="field-row">
+        <div class="field"><label for="bizTone">Tone</label><select id="bizTone"><option>Warm</option><option>Professional</option><option>Brief</option></select></div>
+        <div class="field"><label for="bizLanguage">Default script language</label><select id="bizLanguage"><option value="en">English</option><option value="hi">Hindi</option><option value="hinglish">Hinglish</option></select></div>
+      </div>
+      <div class="field"><label for="bizTransfer">Transfer-to number (owner)</label><input id="bizTransfer" type="tel" placeholder="+91 98XXX XXXXX" maxlength="20">
+        <p class="helper">Shown masked. In the live product this number is never the public number — it is only the warm-transfer target.</p>
+        <p class="field-error" id="bizTransferError" role="alert" hidden>That transfer number doesn't look like a valid Indian mobile. Settings were not saved.</p>
+        <p class="transfer-display">Current target: <strong id="transferMasked">—</strong></p>
+      </div>
+      <button class="btn btn-secondary" type="submit">Save business settings</button>
+      <p class="success-note" id="bizSaved" role="status" hidden>Saved. The greeting, services and slots now use these settings.</p>
+    </form>
+  </section>
 
   <!-- Logs -->
   <section class="card logs" aria-labelledby="logsTitle">
     <div class="card-head wrap">
-      <div>
-        <h2 id="logsTitle">Call logs</h2>
-        <p class="helper">Every simulated call, mirroring the real backend: lookup, save with consent, close with an outcome. Callers who decline consent appear as an anonymous line only.</p>
+      <div><h2 id="logsTitle">Call logs</h2>
+        <p class="helper">Every simulated call: lookup, save with consent, close with an outcome. Callers who decline consent appear as an anonymous line in this demo diary. (The current voice backend stores nothing at all without consent — see PANEL-REVIEW.md.) Export downloads the rows matching the current search and filter, and says so.</p>
       </div>
       <div class="log-actions">
         <button id="exportCsv" class="btn btn-secondary" type="button">Export CSV</button>
@@ -205,47 +318,92 @@
         <option value="booked">Booked</option>
         <option value="transferred">Transferred</option>
         <option value="callback">Callback promised</option>
+        <option value="info">Information given</option>
         <option value="no-consent">No consent</option>
         <option value="ended">Ended early</option>
       </select>
     </div>
-    <div id="logEmpty" class="empty-state" hidden>
-      <h3>No calls logged yet</h3>
-      <p>Run a simulated call and it will appear here with its summary and outcome.</p>
-      <button class="btn btn-primary js-goto-sim" type="button">Simulate a call</button>
-    </div>
-    <div id="logNoMatch" class="empty-state" hidden>
-      <h3>No calls match that search</h3>
-      <p>Try a different name, number or outcome filter.</p>
-    </div>
+    <div id="logEmpty" class="empty-state" hidden><h3>No calls logged yet</h3><p>Run a simulated call and it will appear here with its summary and outcome.</p><button class="btn btn-primary js-goto-sim" type="button">Simulate a call</button></div>
+    <div id="logNoMatch" class="empty-state" hidden><h3>No calls match that search</h3><p>Try a different name, number or outcome filter.</p></div>
     <div class="table-wrap" id="logTableWrap">
-      <table class="log-table">
-        <thead><tr><th scope="col">When</th><th scope="col">Caller</th><th scope="col">Reason</th><th scope="col">Outcome</th><th scope="col">Consent</th><th scope="col"><span class="sr-only">Details</span></th></tr></thead>
-        <tbody id="logBody"></tbody>
-      </table>
+      <table class="log-table"><thead><tr><th scope="col">When</th><th scope="col">Caller</th><th scope="col">Reason</th><th scope="col">Outcome</th><th scope="col">Consent</th><th scope="col"><span class="sr-only">Details</span></th></tr></thead><tbody id="logBody"></tbody></table>
     </div>
   </section>
 
   <!-- Appointments -->
   <section class="card appointments" aria-labelledby="apptTitle">
-    <div class="card-head">
-      <div>
-        <h2 id="apptTitle">Appointments</h2>
-        <p class="helper">Booked slots from simulated calls, grouped by day. Cancelling frees the slot straight away.</p>
-      </div>
+    <div class="card-head"><div><h2 id="apptTitle">Appointments</h2><p class="helper">Booked slots from simulated calls and manual entries, grouped by day. Cancelling frees the slot straight away and can be undone for 5 seconds.</p></div>
+      <label class="voice-toggle"><input type="checkbox" id="showCancelled"><span>Show cancelled</span></label>
     </div>
-    <div id="apptEmpty" class="empty-state" hidden>
-      <h3>No appointments yet</h3>
-      <p>Book one through a simulated call and it will appear here.</p>
-      <button class="btn btn-primary js-goto-sim" type="button">Simulate a call</button>
-    </div>
+    <div id="apptEmpty" class="empty-state" hidden><h3>No appointments yet</h3><p>Book one through a simulated call and it will appear here.</p><button class="btn btn-primary js-goto-sim" type="button">Simulate a call</button></div>
     <div id="apptGroups"></div>
+    <form id="apptForm" class="stack-form">
+      <h3>Add an appointment manually</h3>
+      <div class="field-row">
+        <div class="field"><label for="apptName">Caller name</label><input id="apptName" type="text" maxlength="60"></div>
+        <div class="field"><label for="apptPhone">Phone</label><input id="apptPhone" type="tel" maxlength="20"><p class="field-error" id="apptPhoneError" role="alert" hidden>That phone number doesn't look like a valid Indian mobile.</p></div>
+      </div>
+      <div class="field-row">
+        <div class="field"><label for="apptService">Service</label><select id="apptService"></select></div>
+        <div class="field"><label for="apptStaff">Staff</label><select id="apptStaff"></select></div>
+      </div>
+      <div class="field" id="blockedDurationField" hidden><label for="apptBlockedDuration">Block duration</label><select id="apptBlockedDuration"><option value="30">30 min</option><option value="240">Half day (240 min)</option><option value="480">Full day (480 min)</option></select></div>
+      <div class="field"><label for="apptSlot">Slot</label><select id="apptSlot"></select><p class="helper">Choose the service "Blocked" to block a slot for a staff member. Manual entries are labelled "Added manually".</p></div>
+      <button class="btn btn-secondary" type="submit">Add appointment</button>
+    </form>
+  </section>
+
+  <!-- Pricing -->
+  <section class="card" id="pricing" aria-labelledby="pricingTitle">
+    <div class="card-head"><div><h2 id="pricingTitle">Pricing</h2><p class="helper">Planned launch pricing — not on sale yet in this test version.</p></div></div>
+    <div class="pricing-grid">
+      <div class="price-box"><h3>Setup — ₹9,999 one-time</h3><ul><li>Business number setup</li><li>Business training (your services, staff and hours)</li><li>Greeting setup</li></ul></div>
+      <div class="price-box"><h3>Monthly — ₹2,999/mo</h3><ul><li>Call answering, day and after-hours</li><li>Booking diary</li><li>Call logs and callback queue</li></ul></div>
+    </div>
+    <p class="helper">For comparison, a full-time receptionist typically costs ₹15,000–20,000/mo (typical market range). Planned terms include cancel anytime — final terms are confirmed at launch.</p>
+    <div class="setup-strip">
+      <h3>Set up in 3 steps</h3>
+      <ol><li><strong>Day 1:</strong> we set up your number and train the agent on your business.</li><li><strong>Day 2:</strong> you test real calls and approve the greeting.</li><li><strong>Day 3:</strong> go live — calls are answered, booked and logged.</li></ol>
+    </div>
+  </section>
+
+  <!-- Trust / FAQ -->
+  <section class="card" aria-labelledby="faqTitle">
+    <div class="card-head"><div><h2 id="faqTitle">Questions owners ask</h2></div></div>
+    <div class="faq-list">
+      <div><h3>Are callers' details saved without asking?</h3><p>No. Questions are answered without asking for any details. For a booking or a transfer the agent asks for consent first, and saves nothing personal without a yes. A caller who says no is still helped — briefed to the team as an anonymous caller — with no details stored.</p></div>
+      <div><h3>What if the agent can't handle a call?</h3><p>It briefs you and warm-transfers the caller. If you don't answer, it promises a callback and puts it in the callback queue with a due time.</p></div>
+      <div><h3>What happens after hours?</h3><p>The agent uses a closed-hours script: it books for the next open day or arranges a callback, so the enquiry is not lost.</p></div>
+      <div><h3>Which languages does it speak?</h3><p>Honestly: the live voice agent answers in English today. This demo shows Hindi and Hinglish scripts for review; they are not live yet.</p></div>
+      <div><h3>Is this page my real data?</h3><p>No. This demo runs entirely in your browser with sample data. Nothing leaves this device.</p></div>
+      <div><h3>How long does setup take?</h3><p>The planned setup is 3 steps over about 3 days: number and training, your test calls, then go-live.</p></div>
+    </div>
+  </section>
+
+  <!-- Enquiry -->
+  <section class="card" aria-labelledby="enqTitle">
+    <div class="card-head"><div><h2 id="enqTitle">Ask about FrontDesk AI for your business</h2><p class="helper">Demo build: this prepares your enquiry text. Manu's WhatsApp number is connected before this page is sent to prospects.</p></div></div>
+    <form id="enqForm" class="stack-form">
+      <div class="field-row">
+        <div class="field"><label for="enqName">Your name</label><input id="enqName" type="text" maxlength="60"></div>
+        <div class="field"><label for="enqType">Business type</label><select id="enqType"><option value="clinic">Clinic</option><option value="salon">Salon</option><option value="real-estate">Real estate</option><option value="coaching">Coaching</option><option value="other">Other</option></select></div>
+      </div>
+      <div class="field"><label for="enqPhone">Phone</label><input id="enqPhone" type="tel" maxlength="20"></div>
+      <div class="field"><label for="enqMessage">Message</label><textarea id="enqMessage" rows="3" maxlength="500" placeholder="Tell us about your business and your calls"></textarea></div>
+      <div class="appt-actions"><button id="enqCopy" class="btn btn-secondary" type="button">Copy enquiry</button><button id="enqShare" class="btn btn-secondary" type="button">Share</button></div>
+    </form>
   </section>
 
   <footer class="foot">
     <p>FrontDesk AI demo — simulated calls, sample data, saved only in this browser. The real voice backend (LiveKit + Fish Audio) is in the <code>backend/</code> folder of this repo, ready for the VPS deploy.</p>
+    <p>Keyboard: <strong>s</strong> start a call · <strong>e</strong> end call · <strong>/</strong> search · <strong>t</strong> theme · <strong>?</strong> all shortcuts.</p>
   </footer>
 </main>
+
+<div class="mobile-cta">
+  <button id="mobileWatch" class="btn btn-primary" type="button" onclick="document.getElementById('watchCallHero').click()">Watch the call</button>
+  <a class="btn btn-secondary" href="#pricing">Pricing</a>
+</div>
 
 <div id="toast" class="toast" role="status" hidden></div>
 
@@ -257,6 +415,21 @@
       <button id="confirmCancel" class="btn btn-secondary" type="button">Keep it</button>
       <button id="confirmOk" class="btn btn-danger" type="button">Confirm</button>
     </div>
+  </div>
+</div>
+
+<div id="helpModal" class="modal-backdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <h2 id="helpTitle">Keyboard shortcuts</h2>
+    <ul class="setup-list">
+      <li><strong>s</strong> — start a simulated call (when idle)</li>
+      <li><strong>e</strong> — end the current call</li>
+      <li><strong>/</strong> — focus search</li>
+      <li><strong>t</strong> — switch theme</li>
+      <li><strong>?</strong> — this help</li>
+      <li><strong>Esc</strong> — close dialogs and panels</li>
+    </ul>
+    <div class="modal-actions"><button id="helpClose" class="btn btn-secondary" type="button">Close</button></div>
   </div>
 </div>
 

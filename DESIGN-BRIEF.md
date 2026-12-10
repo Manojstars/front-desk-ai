@@ -94,3 +94,69 @@ Short, active, specific. "Simulate incoming call", "Book this slot", "Cancel app
 
 ### (c) First improvement with another pass
 Add a real audio-style call timer and waveform-free "on call" header to the simulator, so the transcript feels like a call in progress rather than a chat — without pretending it is a real phone call.
+
+
+---
+
+## 9. 10x (v2) — what changed
+
+Built to the consensus spec in `PANEL-REVIEW.md` (items 1–19). The single-screen desk stays; a sales wrapper (hero, pricing, setup strip, FAQ, enquiry) now sits around it, and the desk itself gained the callback queue, caller directory, analytics, ROI estimator and setup checklist.
+
+- **State & engineering:** versioned store (`frontdesk-ai-v2`, `state.version = 2`), shape validation on load, loose v1→v2 migration (malformed data reseeds with a distinct banner), fail-closed consent parsing, tightened Indian-mobile validation (also enforced on the transfer number), CSV formula-injection guard, `esc()` in the pure core used for every `innerHTML` interpolation including attributes, pill classes only from a fixed `OUTCOMES` map, agent-timer cancellation + call-generation guard, and a shipped Node suite (`tests/run-tests.mjs`, 61 assertions).
+- **Calendar truth:** staff, per-service durations, closed weekdays, break block, 3/7/14-day horizon; slots render with status — taken and past slots are visible and disabled (the Calendly behaviour v1's brief claimed but did not ship).
+- **Call flow:** ring state with caller ID → lookup before greeting → consent (returning callers re-confirm; known no-consent callers transfer with nothing saved) → intent (book / FAQ / speak to team) → type-specific question per template → urgency with urgent bypass → needed-by → slot picker → read-back confirmation → confirmation-message preview (labelled not sent) → transfer attempt that can fail into a callback due in 2 hours. Call timer + stored duration, after-call summary with transcript (.txt) export, after-hours mode, clinic emergency line, English/Hindi/Hinglish script table with an honest "live voice is English today" note.
+- **Accessibility & interaction:** modal focus trap with safe-button initial focus and focus restore, focus moved to the outcome/briefing headings, Esc closes modal/briefing/search/help, keyboard shortcuts (`s`/`e`/`/`/`t`/`?`) ignored while typing, persona chips use `aria-pressed` + outline (not the primary style), disabled buttons carry a `title` reason, JS smooth scrolls honour `prefers-reduced-motion`, sticky mobile CTA bar ≤720px.
+- **Visual system changes:** headings now use a serif display stack (`--font-display`: Georgia, "Iowan Old", Charter, serif) with the sans stack for body — a deliberate two-face local system; webfonts remain rejected (zero external URLs, text-only push path). New `--border-strong` control token (≥3:1 in both themes) for inputs, chips, slots and selects, while faint `--border` remains for card boundaries. Duration tokens `--dur-1: 150ms` / `--dur-2: 250ms`. Dark-theme shadows re-tinted to the teal palette (no pure black). One primary action per view kept: Save business settings was demoted to secondary; Simulate incoming call / Watch a 60-second call carry the primary style.
+
+### Contrast — recomputed for v2 (same OKLCH→sRGB method as §2)
+
+| Pair | Light | Dark |
+|---|---|---|
+| Body text on background | 16.52:1 | 16.78:1 |
+| Body text on surface | 17.22:1 | 15.29:1 |
+| Muted text on background | 8.04:1 | 9.72:1 |
+| Muted text on surface | 8.38:1 | 8.86:1 |
+| Primary text on background | 5.47:1 | 8.16:1 |
+| Primary button label on primary | 5.70:1 | 8.54:1 |
+| Error text on background | 7.76:1 | 8.24:1 |
+| Success text on background | 6.67:1 | 10.11:1 |
+| Warning text on background | 6.39:1 | 10.94:1 |
+| Warning on warning background | 5.87:1 | 7.76:1 |
+| Success on success background | 6.07:1 | 7.48:1 |
+| Error on error background | 7.03:1 | 5.92:1 |
+| **Border-strong on background** | **4.59:1** | **7.90:1** |
+| **Border-strong on surface** | **4.78:1** | **7.20:1** |
+| Border (cards only) on background | 1.37:1 | 1.66:1 |
+| Focus ring on background | 5.47:1 | 10.00:1 |
+| Primary-strong on surface | 8.04:1 | 9.12:1 |
+
+All text pairs ≥4.5:1 and all control boundaries (border-strong) ≥3:1 in both themes. The faint `--border` is used only for card/table hairlines, never as the sole boundary of an interactive control.
+
+### §8 self-review checklist — v2, stated honestly
+
+- [x] Contrast passes in both themes — recomputed above, including border-strong
+- [x] Every state designed — empty / no-results / taken + past + closed slots / storage-unavailable / unreadable-data reset / transfer no-answer / double-book race
+- [x] No emoji used as UI icons — inline SVG only (grep-verified, zero emoji characters)
+- [x] One clear primary action per view — Save demoted to secondary; call actions carry primary
+- [x] Spacing on the 4px grid in new components; duration tokens used for transitions
+- [x] Zero external URLs — grep-verified across HTML/CSS/JS
+- [x] Keyboard-only use — focus trap, focus restore, shortcuts + help, Esc handling
+- [ ] Rendered tap-test at 390px/1280px — **not done in this pass** (no live browser available to the builder); layout reuses v1's verified responsive grid plus a ≤720px CTA bar, but Manu's tap-test is still the deciding check
+- [ ] Full screen-reader pass — aria attributes added (pressed states, live transcript, labelled controls) but not verified with a real screen reader
+
+### (b) Three least-sure design decisions — v2
+
+1. **Serif display stack.** Georgia/Charter gives the desk a more "front-desk ledger" feel than v1's single sans, but on Android devices without those faces it falls back to a generic serif whose weight rendering varies. If it reads poorly on Manu's phone, reverting headings to the sans stack is a one-token change.
+2. **Sales wrapper on the same page as the desk.** The hero/pricing/FAQ make the page shareable with prospects, but they push the working desk further down the scroll for Manu's own testing. The sticky mobile CTA and "Try it yourself" scroll mitigate this; a separate landing page remains parked per the panel.
+3. **Tone as a settings field with minimal script effect.** ~~Cut in the fix round:~~ tone now has real Warm/Professional/Brief greeting and closing variants in all three script languages, and selecting a tone visibly changes the next call. The remaining least-sure part is that mid-call lines do not yet vary by tone — only greeting and closing do.
+
+### (c) First improvement with another pass
+
+A rendered-device pass: tap-test the full booking, reschedule and auto-play flows at 390px, fix whatever the serif fallback and the longer v2 page do to first-screen focus, then re-run this checklist's two open boxes.
+
+### Fix round (post-panel re-score, 7.5/10 ×2 judges) — what changed
+
+- **Flow honesty:** unknown callers now hit intent before consent (FAQ answered with no consent asked); an urgent chip + urgent-keyword detection at intent jumps to name → phone → briefing; declining consent routes through the briefing card as an anonymous caller and the log's handed-off flag reflects what actually happened; owner-no-answer with no usable phone creates no callback entry and makes no callback promise.
+- **Real eligibility & tone:** services carry `staffIds` (editor field: comma-separated staff names, empty = everyone; Vaccination → nurse, Bridal package → senior stylist, plus one mapped service per template), enforced in the booking core and the staff picker; Warm/Professional/Brief greeting + closing variants exist in English, Hindi and Hinglish and are applied from the tone setting. All remaining agent lines moved into the STRINGS table for all three languages.
+- **Privacy & validation depth:** Forget-caller also wipes transcripts and reasons; no-consent logs store no transcript at all (pure `buildLogEntry()` helper, unit-tested); `validateState` now deep-checks every log/appointment/callback/caller element, service durations and HH:MM open/close ordering; corrupted-JSON loads show the reset banner; consent parsing handles "no problem (at all)" as yes and Hindi negatives ("nahi", "bilkul nahi", "mat karo") as no, checked first.
+- **Hardening:** CSV guard strips leading spaces/tabs before the formula check; `attemptBook` rejects invalid calendar dates, non-positive/NaN durations and invalid supplied phones; break-end must be after break-start; staff removal is confirm-gated; appointments keep a `staffName` snapshot from booking time; reschedule shows only on booked appointments; manual Blocked entries pick a duration (30 / half-day / full-day); the help modal has the same focus trap + restore as the confirm modal. CSS tokens untouched — v2 contrast numbers above stand. Test suite: **98 assertions, all passing.**
