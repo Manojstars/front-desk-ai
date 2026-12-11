@@ -479,6 +479,7 @@ eq(isUrgentText("just a routine visit"), false, "isUrgentText ignores routine te
   ok(js.includes("if(showRing()===false) return;") || js.includes("showRing() && answerCall()"), "QA regression: auto-play does not answer a rejected/blocked call");
   ok(!html.includes("live voice agent answers in English today"), "QA honesty: page does not claim a live voice agent that is not deployed");
   ok(!js.includes("I have texted you"), "QA honesty: agent never claims a text was sent in the demo");
+  ok(/href="style\.css\?v=\d+"/.test(html) && /src="app\.js\?v=\d+"/.test(html), "QA regression: asset URLs are versioned so a Pages rebuild never mixes new HTML with cached old CSS/JS (live widget breakage 2026-12-11)");
 }
 
 console.log("\nAll "+n+" assertions passed.");
