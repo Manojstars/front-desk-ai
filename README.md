@@ -96,3 +96,78 @@ uv run python agent.py dev
 Planned launch pricing (not active in this test version): ₹9,999 one-time setup + ₹2,999/month per business.
 
 MIT licensed — see `LICENSE`. © 2026 Manoj Ramamurthy.
+
+## What's new in v3 (feature-parity build, 2026-12-10)
+
+Built clean-room from a feature map of the reference product (`replica/`):
+everything that can behave truthfully in the browser is real; everything that
+needs telephony, accounts, payments or third-party OAuth has UI plus a visible
+"VPS phase" label and is documented in `backend/REPLICA-BACKEND.md`. Nothing is
+faked — no pretend connections, sent messages, fetched websites or phone numbers.
+
+- **Knowledge and training:** paste website/profile text and the demo parses it
+  locally (name, phone, email, hours, services, FAQs, pages), shows a review,
+  then applies. Training sources with a real 24-hour refresh rule, per-page
+  on/off toggles (up to 200), knowledge notes, custom FAQs (up to 20), and
+  training files (.txt/.md read locally; other types listed for server parsing).
+  Live website/profile fetching is labelled VPS phase.
+- **Business settings+:** pronunciation, email, overview, service areas,
+  alternate after-hours/holiday greeting (+ all-day), AI disclaimer line,
+  agent name, 10 voice styles on the browser voice, ask-name/spell-name/
+  collect-email toggles, per-day hours, and draft settings with explicit
+  Publish and an unpublished-changes warning.
+- **Message scenarios:** plain-language briefs with questions to ask, plan
+  limits (2/5/unlimited) with counter and upgrade banner, a local
+  "suggest a brief" generator, and simulator matching — "Leave a message"
+  asks the scenario's questions and queues a callback. Text-a-link topics
+  text a simulated link during calls; appointment mode is direct diary
+  booking or a texted booking link.
+- **Transfers and spam:** up to 20 transfer scenarios (warm/cold/waterfall up
+  to 5 numbers, availability schedule, collect-info-first), simulated in
+  calls with attempts recorded on the log. Blocked numbers and toll-free
+  callers are rejected before answering with no minutes used; sales pitches
+  are politely ended and tagged SPAM, with no contact created.
+- **One inbox:** calls, website chats, texts and simulated social in one
+  list with channel/search/spam filters, summaries and transcripts, and
+  human takeover (join/leave/hand back — the AI pauses). The website widget
+  on this page chats from your knowledge or captures name+number for texting
+  (one mode at a time, colour customisable); the embed snippet is labelled
+  VPS phase.
+- **Usage, plans, notifications:** minutes metered from real demo call
+  durations, planned tiers (India Starter ₹2,999/mo capped ~400 min +
+  ₹7–9/min overage, US/UK $79–149/mo, ₹9,999 done-for-you setup, annual
+  2-months-free, 7-day trial planned — all not on sale), demo plan switcher
+  with real gating, and a warn-first overage policy: **your plan never
+  upgrades itself silently**. Notification recipients, channel/type switches
+  and a real in-app feed; email/SMS/push sending is VPS phase.
+- **Integrations, forwarding, team:** calendar/CRM/channel catalogue (18
+  CRMs) with connect buttons honestly disabled, CRM auto-logging rules with a
+  simulated preview from your real demo calls, automation payload preview,
+  sample-store order verification (name alone never verifies), an India-first
+  call-forwarding guide with launch checklist and overflow mode, team seats
+  with roles, account settings, a quick-start guide tied to real completion,
+  and sample-call scripts. Spanish basic greeting added; Hindi/Hinglish stay.
+
+### Data and migration (v3)
+
+- v3 stores under `frontdesk-ai-v3` (`state.version = 3`) with deep validation.
+- Existing v2 data migrates in place (business, logs, appointments, callbacks
+  and callers preserved; new sections seeded from your business) with an
+  "upgraded" banner; v1 data chains v1→v2→v3. Corrupt data reseeds with the
+  reset banner and never crashes the demo.
+
+### Automated tests (v3)
+
+```bash
+node --check app.js
+node tests/run-tests.mjs          # 204 assertions
+TZ=UTC node tests/run-tests.mjs
+TZ=Asia/Kolkata node tests/run-tests.mjs
+```
+
+Coverage adds: v2→v3/v1→v3 migration and corrupt-v3 rejection, paste parser,
+24h refresh rule, scenario/link/FAQ matching, spam rejection at 0 minutes,
+waterfall order/attempts, usage metering + cap warning, plan gating, CRM
+preview rules, widget answer/texting capture, unified inbox filters,
+notification feed, draft publish/discard, alt greeting + disclaimer,
+overflow decision, order verification, Meta 24h window, per-day hours.

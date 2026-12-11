@@ -160,3 +160,61 @@ A rendered-device pass: tap-test the full booking, reschedule and auto-play flow
 - **Real eligibility & tone:** services carry `staffIds` (editor field: comma-separated staff names, empty = everyone; Vaccination → nurse, Bridal package → senior stylist, plus one mapped service per template), enforced in the booking core and the staff picker; Warm/Professional/Brief greeting + closing variants exist in English, Hindi and Hinglish and are applied from the tone setting. All remaining agent lines moved into the STRINGS table for all three languages.
 - **Privacy & validation depth:** Forget-caller also wipes transcripts and reasons; no-consent logs store no transcript at all (pure `buildLogEntry()` helper, unit-tested); `validateState` now deep-checks every log/appointment/callback/caller element, service durations and HH:MM open/close ordering; corrupted-JSON loads show the reset banner; consent parsing handles "no problem (at all)" as yes and Hindi negatives ("nahi", "bilkul nahi", "mat karo") as no, checked first.
 - **Hardening:** CSV guard strips leading spaces/tabs before the formula check; `attemptBook` rejects invalid calendar dates, non-positive/NaN durations and invalid supplied phones; break-end must be after break-start; staff removal is confirm-gated; appointments keep a `staffName` snapshot from booking time; reschedule shows only on booked appointments; manual Blocked entries pick a duration (30 / half-day / full-day); the help modal has the same focus trap + restore as the confirm modal. CSS tokens untouched — v2 contrast numbers above stand. Test suite: **98 assertions, all passing.**
+
+---
+
+## 10. v3 — feature-parity build (2026-12-10)
+
+Same desk, same OKLCH teal identity; the new surfaces are collapsed
+`<details>` panels (knowledge, scenarios, transfers/spam, notifications,
+widget, integrations, forwarding, team) so one primary action per section
+survives a much bigger feature set. Inbox and usage stay open — they are the
+daily-glance surfaces. Every parked backend feature carries a visible
+"VPS phase" pill or inline label in the same visual language as the DEMO
+banner; disabled connect buttons say why in their label and title.
+
+- **States:** each new list has an empty state with the next step; gating
+  (scenario limit, waterfall/files/texting on Starter) shows an upgrade
+  banner instead of a dead control; usage meter warns near cap and states
+  the no-silent-auto-upgrade policy; blocked-call outcome is its own card.
+- **Motion:** existing 150/250ms tokens only; widget bubble and panels reuse
+  card/button transitions; `prefers-reduced-motion` still disables all.
+- **Keyboard:** panels are native `<details>` (Enter/Space on summary),
+  widget closes with Esc and returns focus to the bubble, modals keep the
+  v2 focus trap; shortcuts unchanged.
+- **New token:** `--widget-plum` for the widget colour option.
+  Contrast (same OKLCH→sRGB method): white on plum **8.98:1** (light),
+  dark ink on plum **7.51:1** (dark); amber widget pair reuses
+  warning-on-accent-bg **5.73:1 / 7.76:1**. All ≥4.5:1. No other tokens added.
+
+### §8 self-review — v3, stated honestly
+
+- [x] Contrast passes in both themes, including the one new token pair
+- [x] Every state designed — empty lists, gating banners, cap warning,
+  blocked/spam outcomes, cooldown refusal, no-match inbox
+- [x] No emoji as UI icons (grep-verified); zero external URLs (grep = 0)
+- [x] One primary action per section; secondary panels collapsed
+- [x] Spacing on the 4px grid in new components; duration tokens reused
+- [x] Keyboard: native details, Esc closes widget/modals, focus restore
+- [ ] Rendered tap-test at 390px/1280px — **not done** (no live browser for
+  the builder); DOM smoke harness passed, Manu's tap-test decides
+- [ ] Full screen-reader pass — aria labels/live regions added, not verified
+  with a real screen reader
+
+### (b) Three least-sure design decisions — v3
+
+1. **Collapsed panels vs. routed settings pages.** `<details>` keeps the
+   one-screen desk and the 2-minute test, but a real owner with 20 transfer
+   scenarios will outgrow it. Phase 2 (real app) should route these.
+2. **Demo plan switcher defaulting to Growth.** It shows gating honestly and
+   lets testers try Growth features, but a prospect may read Growth as the
+   default price. The pricing section leads with Starter to counter this.
+3. **Widget bubble on the sales page.** It proves the widget instantly, but
+   it floats over the desk on mobile (lifted above the CTA bar). If it
+   annoys in tap-testing, default the widget mode to off for prospects.
+
+### (c) First improvement with another pass
+
+A rendered-device pass at 390px across the new panels and widget, then
+promote the two most-used panels (inbox, scenarios) out of `<details>` if
+the scroll length still reads well.

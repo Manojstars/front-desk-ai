@@ -23,6 +23,9 @@
 <div id="resetBanner" class="storage-banner" role="alert" hidden>
   Your saved data was unreadable, so the demo was reset to sample data.
 </div>
+<div id="migratedBanner" class="storage-banner migrated-banner" role="status" hidden>
+  Your saved demo data was upgraded to the new format. Your business, calls and bookings were kept.
+</div>
 
 <header class="topbar">
   <div class="brand">
@@ -61,6 +64,7 @@
       <li>Every call answered — including after hours, when most enquiries are lost.</li>
       <li>Bookings, callbacks and call logs kept in one desk — no notebook, no missed slips.</li>
       <li>Consent-first: a caller's details are saved only when they say yes.</li>
+      <li>Trained from your own profile text, with message scenarios, spam blocking and one inbox for calls, chats and texts.</li>
     </ul>
     <div class="hero-actions">
       <button id="watchCallHero" class="btn btn-primary btn-large" type="button">Watch a 60-second call</button>
@@ -110,6 +114,8 @@
         <button class="btn btn-chip persona-btn" type="button" data-persona="urgent" aria-pressed="false">Urgent issue</button>
         <button class="btn btn-chip persona-btn" type="button" data-persona="returning" aria-pressed="false">Returning caller</button>
         <button class="btn btn-chip persona-btn" type="button" data-persona="faq" aria-pressed="false">Just asking</button>
+        <button class="btn btn-chip persona-btn" type="button" data-persona="sales" aria-pressed="false">Sales caller (spam)</button>
+        <button class="btn btn-chip persona-btn" type="button" data-persona="tollfree" aria-pressed="false">Toll-free caller</button>
       </div>
       <div class="field">
         <label for="customPhone">Caller ID for a custom call</label>
@@ -118,10 +124,10 @@
       <div class="sim-controls">
         <label class="voice-toggle"><input type="checkbox" id="afterHoursToggle"><span>Simulate after-hours call</span></label>
         <label class="field-inline">Script language
-          <select id="simLanguage"><option value="en">English</option><option value="hi">Hindi</option><option value="hinglish">Hinglish</option></select>
+          <select id="simLanguage"><option value="en">English</option><option value="hi">Hindi</option><option value="hinglish">Hinglish</option><option value="es">Spanish (basic greeting)</option></select>
         </label>
       </div>
-      <p class="helper"><span class="note-chip">Script language demo — the live voice agent answers in English today; Hindi/Hinglish scripts are shown for review.</span></p>
+      <p class="helper"><span class="note-chip">Script language demo — English is the planned first live language; Hindi/Hinglish scripts are shown for review and are not live yet.</span></p>
       <p class="helper" id="outsideNote" hidden></p>
 
       <div id="ringPanel" class="ring-panel" hidden>
@@ -207,6 +213,9 @@
         <div class="card-head"><div><h2 id="setupTitle">Setup checklist</h2><p class="helper">Progress is detected from what you actually do in the demo.</p></div><span class="pill pill-demo" id="setupPct">0%</span></div>
         <div class="progress"><div class="progress-bar" id="setupProgress"></div></div>
         <ul id="setupList" class="setup-list"></ul>
+        <h3 class="subhead">Quick-start guide</h3>
+        <p class="helper">Each step ticks itself when the real setting behind it is done.</p>
+        <ul id="quickStartList" class="setup-list"></ul>
       </section>
 
       <section class="card" aria-labelledby="callbackTitle">
@@ -243,6 +252,13 @@
       </section>
     </div>
   </div>
+
+  <!-- Sample calls -->
+  <section class="card" aria-labelledby="sampleTitle">
+    <div class="card-head"><div><h2 id="sampleTitle">Hear how it handles a call</h2>
+    <p class="helper">Sample scripts written for this demo, read by your browser voice if you turn voice on. No recordings, no real callers. A public demo number to call arrives with telephony in the VPS phase.</p></div></div>
+    <div id="sampleCalls" class="sample-grid"></div>
+  </section>
 
   <!-- Customizer -->
   <section class="card customizer" aria-labelledby="bizTitle">
@@ -285,12 +301,43 @@
       <div class="field"><label for="bizGreeting">Greeting script</label><textarea id="bizGreeting" rows="2" maxlength="300"></textarea></div>
       <div class="field-row">
         <div class="field"><label for="bizTone">Tone</label><select id="bizTone"><option>Warm</option><option>Professional</option><option>Brief</option></select></div>
-        <div class="field"><label for="bizLanguage">Default script language</label><select id="bizLanguage"><option value="en">English</option><option value="hi">Hindi</option><option value="hinglish">Hinglish</option></select></div>
+        <div class="field"><label for="bizLanguage">Default script language</label><select id="bizLanguage"><option value="en">English</option><option value="hi">Hindi</option><option value="hinglish">Hinglish</option><option value="es">Spanish (basic)</option></select></div>
       </div>
       <div class="field"><label for="bizTransfer">Transfer-to number (owner)</label><input id="bizTransfer" type="tel" placeholder="+91 98XXX XXXXX" maxlength="20">
         <p class="helper">Shown masked. In the live product this number is never the public number — it is only the warm-transfer target.</p>
         <p class="field-error" id="bizTransferError" role="alert" hidden>That transfer number doesn't look like a valid Indian mobile. Settings were not saved.</p>
         <p class="transfer-display">Current target: <strong id="transferMasked">—</strong></p>
+      </div>
+      <details class="subpanel">
+        <summary>More business details, greeting and call behaviour</summary>
+        <div class="field-row">
+          <div class="field"><label for="bizPronunciation">Name pronunciation (for the voice)</label><input id="bizPronunciation" type="text" maxlength="80" placeholder="e.g. sun-rise care clinic"></div>
+          <div class="field"><label for="bizEmail">Business email</label><input id="bizEmail" type="email" maxlength="80"></div>
+        </div>
+        <div class="field"><label for="bizOverview">Business overview</label><textarea id="bizOverview" rows="2" maxlength="500" placeholder="What you do, who you serve"></textarea></div>
+        <div class="field"><label for="bizServiceAreas">Service areas (comma-separated)</label><input id="bizServiceAreas" type="text" maxlength="200" placeholder="Indiranagar, HSR Layout, Whitefield"></div>
+        <div class="field"><label for="bizAltGreeting">Alternate greeting (after hours / holiday)</label><textarea id="bizAltGreeting" rows="2" maxlength="300" placeholder="Hello, we are closed for a holiday. I can book you for the next open day."></textarea></div>
+        <div class="check-row">
+          <label class="voice-toggle"><input type="checkbox" id="bizAltAllDay"><span>Use alternate greeting all day</span></label>
+          <label class="voice-toggle"><input type="checkbox" id="bizDisclaimer"><span>Add AI/recording disclaimer line</span></label>
+          <label class="voice-toggle"><input type="checkbox" id="bizAskName"><span>Ask caller name</span></label>
+          <label class="voice-toggle"><input type="checkbox" id="bizAskSpell"><span>Ask caller to spell name</span></label>
+          <label class="voice-toggle"><input type="checkbox" id="bizCollectEmail"><span>Collect caller email</span></label>
+          <label class="voice-toggle"><input type="checkbox" id="bizOverflow"><span>Overflow only (team takes calls first)</span></label>
+        </div>
+        <div class="field-row">
+          <div class="field"><label for="bizAgentName">Agent name</label><input id="bizAgentName" type="text" maxlength="40" placeholder="e.g. Asha"></div>
+          <div class="field"><label for="bizVoice">Voice style (browser voice in this demo)</label><select id="bizVoice"></select>
+          <p class="helper">Generic voice styles mapped to your browser speech voice. Real product voices connect in the VPS phase.</p></div>
+        </div>
+        <div class="field"><label>Per-day hours (optional override)</label><div id="dayHoursEditor"></div>
+        <p class="helper">Leave a day blank to use the opening and closing times above.</p></div>
+      </details>
+      <div class="draft-bar" id="draftBar">
+        <span id="draftStatus" class="helper">No unpublished draft.</span>
+        <button class="btn btn-secondary" type="button" id="draftSave">Save as draft</button>
+        <button class="btn btn-primary" type="button" id="draftPublish" hidden>Publish draft</button>
+        <button class="btn btn-danger-quiet" type="button" id="draftDiscard" hidden>Discard draft</button>
       </div>
       <button class="btn btn-secondary" type="submit">Save business settings</button>
       <p class="success-note" id="bizSaved" role="status" hidden>Saved. The greeting, services and slots now use these settings.</p>
@@ -301,7 +348,7 @@
   <section class="card logs" aria-labelledby="logsTitle">
     <div class="card-head wrap">
       <div><h2 id="logsTitle">Call logs</h2>
-        <p class="helper">Every simulated call: lookup, save with consent, close with an outcome. Callers who decline consent appear as an anonymous line in this demo diary. (The current voice backend stores nothing at all without consent — see PANEL-REVIEW.md.) Export downloads the rows matching the current search and filter, and says so.</p>
+        <p class="helper">Every simulated call: lookup, save with consent, close with an outcome. Callers who decline consent appear as an anonymous line in this demo diary. (The planned voice backend is designed to store nothing at all without consent — see PANEL-REVIEW.md.) Export downloads the rows matching the current search and filter, and says so.</p>
       </div>
       <div class="log-actions">
         <button id="exportCsv" class="btn btn-secondary" type="button">Export CSV</button>
@@ -320,7 +367,7 @@
         <option value="callback">Callback promised</option>
         <option value="info">Information given</option>
         <option value="no-consent">No consent</option>
-        <option value="ended">Ended early</option>
+        <option value="ended">Ended early</option><option value="message">Message taken</option><option value="spam">Spam — ended</option><option value="rejected">Blocked — not answered</option>
       </select>
     </div>
     <div id="logEmpty" class="empty-state" hidden><h3>No calls logged yet</h3><p>Run a simulated call and it will appear here with its summary and outcome.</p><button class="btn btn-primary js-goto-sim" type="button">Simulate a call</button></div>
@@ -353,18 +400,286 @@
     </form>
   </section>
 
+
+  <!-- Knowledge & training -->
+  <details class="card panel" id="knowledgePanel">
+    <summary><h2>Knowledge and training</h2><span class="pill pill-demo">Paste works here · live fetch: VPS phase</span></summary>
+    <p class="helper">Paste your website or business-profile text. This demo reads it locally in your browser and shows what it found before applying anything. Fetching a live website or Google profile for you needs the server, so that part is labelled VPS phase — nothing is fetched here.</p>
+    <ol class="setup-list" id="trainSteps">
+      <li><strong>Step 1</strong> — Paste profile text below.</li>
+      <li><strong>Step 2</strong> — Review what was found.</li>
+      <li><strong>Step 3</strong> — Apply it to your business settings.</li>
+    </ol>
+    <div class="field"><label for="trainPaste">Paste website or profile text</label>
+      <textarea id="trainPaste" rows="6" maxlength="8000" placeholder="Bright Dental Studio&#10;Address: 4, MG Road, Bengaluru&#10;Hours: 9:00 am to 8:00 pm&#10;Services: Cleaning, Braces, Implants&#10;Q: Do you accept walk-ins?&#10;A: Yes, before 6 pm."></textarea></div>
+    <div class="appt-actions"><button class="btn btn-primary" type="button" id="trainParseBtn">Review what was found</button></div>
+    <div id="trainReview" class="review-box" hidden></div>
+    <div class="field"><label for="trainUrl">Train from a website address</label>
+      <div class="inline-row"><input id="trainUrl" type="text" maxlength="200" placeholder="your-website.example"><button class="btn btn-secondary" type="button" id="trainUrlBtn">Add as source</button></div>
+      <p class="helper">The address is saved as a training source. Reading the live site happens in the VPS phase; paste its text above to train in this demo.</p></div>
+    <h3 class="subhead">Training sources</h3>
+    <div id="sourceList"></div>
+    <h3 class="subhead">Website pages the agent may use</h3>
+    <p class="helper">Turn a page off and the agent ignores it. Up to 200 pages.</p>
+    <div id="pageList"></div>
+    <div class="field"><label for="notesInput">Knowledge notes (business facts only)</label>
+      <textarea id="notesInput" rows="3" maxlength="2000" placeholder="Parking is behind the building. Reports are ready in 24 hours."></textarea>
+      <p class="helper">Facts the agent may quote. Call scripts belong in scenarios, not here.</p></div>
+    <button class="btn btn-secondary" type="button" id="notesSave">Save notes</button>
+    <h3 class="subhead">Custom FAQs <span class="helper" id="faqCount"></span></h3>
+    <div id="faqList"></div>
+    <form id="faqForm" class="stack-form">
+      <div class="field"><label for="faqQ">Question</label><input id="faqQ" type="text" maxlength="160" required></div>
+      <div class="field"><label for="faqA">Answer the agent gives</label><textarea id="faqA" rows="2" maxlength="500" required></textarea></div>
+      <button class="btn btn-secondary" type="submit">Add FAQ</button>
+    </form>
+    <h3 class="subhead">Training files</h3>
+    <p class="helper">Text files (.txt, .md) are read locally in this demo. Other documents are listed here and parsed on the server in the VPS phase — their contents are not learned in the browser.</p>
+    <div class="field"><label for="fileInput">Add a training file</label><input id="fileInput" type="file" accept=".txt,.md,.pdf,.doc,.docx"></div>
+    <div id="fileList"></div>
+  </details>
+
+  <!-- Scenarios -->
+  <details class="card panel" id="scenarioPanel">
+    <summary><h2>Message scenarios and text-a-link</h2><span class="pill pill-demo" id="scenarioCount"></span></summary>
+    <p class="helper">Tell the agent what to collect from each caller type, in plain language. In the simulator, choose “Leave a message” or type what you need and the matching scenario asks its questions.</p>
+    <p class="gate-note" id="scenarioGate" hidden></p>
+    <div id="scenarioList"></div>
+    <form id="scenarioForm" class="stack-form">
+      <h3>Add a message scenario</h3>
+      <div class="field"><label for="scName">Scenario name</label><input id="scName" type="text" maxlength="60" required placeholder="e.g. Report query"></div>
+      <div class="field"><label for="scBrief">Brief for the agent</label><textarea id="scBrief" rows="3" maxlength="600" placeholder="What should the agent collect, and what should it promise?"></textarea>
+      <button class="btn btn-quiet" type="button" id="scSuggest">Suggest a brief for me</button>
+      <p class="helper">The suggestion is built locally from your business details in this demo.</p></div>
+      <div class="field"><label for="scQuestions">Questions to ask (one per line)</label><textarea id="scQuestions" rows="3" maxlength="600" placeholder="Which report is this about?&#10;How urgent is it?"></textarea></div>
+      <button class="btn btn-secondary" type="submit">Add scenario</button>
+    </form>
+    <h3 class="subhead">Text-a-link</h3>
+    <p class="helper">When a caller mentions the topic, the agent texts the link. In this demo the text is shown in the transcript and inbox — nothing is sent.</p>
+    <div id="linkList"></div>
+    <form id="linkForm" class="stack-form">
+      <div class="field-row">
+        <div class="field"><label for="linkTopic">Topic word</label><input id="linkTopic" type="text" maxlength="40" required placeholder="directions"></div>
+        <div class="field"><label for="linkUrl">Link</label><input id="linkUrl" type="text" maxlength="200" required placeholder="your-website.example/directions"></div>
+      </div>
+      <button class="btn btn-secondary" type="submit">Add link</button>
+    </form>
+    <div class="field"><label for="apptMode">Appointment mode</label>
+      <select id="apptMode"><option value="direct">Book directly in the diary</option><option value="link">Text a booking link instead</option></select>
+      <p class="helper">One mode at a time. Direct booking uses the diary in this demo; calendar sync connects in the VPS phase.</p></div>
+  </details>
+
+  <!-- Transfers & spam -->
+  <details class="card panel" id="transferPanelSection">
+    <summary><h2>Transfers and spam blocking</h2><span class="pill pill-demo">Simulated here · real routing: VPS phase</span></summary>
+    <p class="helper">Up to 20 transfer scenarios. Warm: the agent briefs the person first. Cold: straight handoff. Waterfall: tries up to 5 numbers in order, 30 seconds each (simulated). One transfer attempt per call; if nobody answers, the agent offers a message or callback.</p>
+    <p class="gate-note" id="transferGate" hidden></p>
+    <div id="transferList"></div>
+    <form id="transferForm" class="stack-form">
+      <h3>Add a transfer scenario</h3>
+      <div class="field-row">
+        <div class="field"><label for="trName">Name</label><input id="trName" type="text" maxlength="60" required placeholder="Duty team"></div>
+        <div class="field"><label for="trType">Type</label><select id="trType"><option value="warm">Warm (brief first)</option><option value="cold">Cold (straight handoff)</option><option value="waterfall">Waterfall (try numbers in order)</option></select></div>
+      </div>
+      <div class="field"><label for="trNumbers">Numbers (one per line, up to 5)</label><textarea id="trNumbers" rows="3" maxlength="200" placeholder="+91 98111 00001"></textarea></div>
+      <fieldset class="field"><legend>Available days</legend><div class="day-checks">
+        <label><input type="checkbox" name="trDay" value="0"> Sun</label><label><input type="checkbox" name="trDay" value="1"> Mon</label>
+        <label><input type="checkbox" name="trDay" value="2"> Tue</label><label><input type="checkbox" name="trDay" value="3"> Wed</label>
+        <label><input type="checkbox" name="trDay" value="4"> Thu</label><label><input type="checkbox" name="trDay" value="5"> Fri</label>
+        <label><input type="checkbox" name="trDay" value="6"> Sat</label></div></fieldset>
+      <div class="field-row">
+        <div class="field"><label for="trFrom">From</label><input id="trFrom" type="time" value="00:00"></div>
+        <div class="field"><label for="trTo">To</label><input id="trTo" type="time" value="23:59"></div>
+      </div>
+      <label class="voice-toggle"><input type="checkbox" id="trCollect" checked><span>Collect caller details before transferring</span></label>
+      <button class="btn btn-secondary" type="submit">Add transfer scenario</button>
+    </form>
+    <h3 class="subhead">Spam blocking</h3>
+    <div class="check-row">
+      <label class="voice-toggle"><input type="checkbox" id="spamBlockTollFree"><span>Block toll-free numbers before answering (no minutes used)</span></label>
+      <label class="voice-toggle"><input type="checkbox" id="spamDetectSales"><span>Detect sales/scam pitches and end politely</span></label>
+    </div>
+    <div id="spamBlockedList"></div>
+    <form id="spamForm" class="stack-form">
+      <div class="field"><label for="spamBlockInput">Block a number</label><input id="spamBlockInput" type="tel" maxlength="20" placeholder="+91 90000 11111"></div>
+      <button class="btn btn-secondary" type="submit">Block number</button>
+    </form>
+  </details>
+
+  <!-- Unified inbox -->
+  <details class="card panel" id="inboxPanel" open>
+    <summary><h2>Conversations inbox</h2><span class="pill pill-demo">Calls, chats, texts, social</span></summary>
+    <p class="helper">Every conversation in one list. Website chat and texting work in this demo; social entries are simulated samples until those channels connect in the VPS phase. Recording playback arrives with telephony.</p>
+    <div class="log-tools">
+      <label class="sr-only" for="inboxSearch">Search conversations</label>
+      <input id="inboxSearch" type="search" placeholder="Search name, number or summary">
+      <label class="sr-only" for="inboxChannel">Channel</label>
+      <select id="inboxChannel"><option value="all">All channels</option><option value="call">Calls</option><option value="chat">Website chat</option><option value="text">Texts</option><option value="social">Social (simulated)</option></select>
+      <label class="voice-toggle"><input type="checkbox" id="inboxSpamOnly"><span>Spam only</span></label>
+    </div>
+    <div id="inboxEmpty" class="empty-state" hidden><h3>No conversations match</h3><p>Try another channel or search.</p></div>
+    <div id="inboxList"></div>
+  </details>
+
+  <!-- Notifications -->
+  <details class="card panel" id="notifPanel">
+    <summary><h2>Notifications</h2><span class="pill pill-demo">Feed works here · sending: VPS phase</span></summary>
+    <p class="helper">Who hears about a new conversation, and how. This demo builds the in-app feed for real; email, SMS and push sending connect in the VPS phase.</p>
+    <h3 class="subhead">Recipients</h3>
+    <div id="notifRecipients"></div>
+    <form id="rcptForm" class="stack-form">
+      <div class="field-row">
+        <div class="field"><label for="rcptName">Name</label><input id="rcptName" type="text" maxlength="60" required></div>
+        <div class="field"><label for="rcptEmail">Email</label><input id="rcptEmail" type="email" maxlength="80"></div>
+      </div>
+      <div class="field"><label for="rcptPhone">Phone (for SMS)</label><input id="rcptPhone" type="tel" maxlength="20"></div>
+      <button class="btn btn-secondary" type="submit">Add recipient</button>
+    </form>
+    <h3 class="subhead">Channels</h3>
+    <div class="check-row">
+      <label class="voice-toggle"><input type="checkbox" id="nchEmail"><span>Email</span></label>
+      <label class="voice-toggle"><input type="checkbox" id="nchSms"><span>SMS</span></label>
+      <label class="voice-toggle"><input type="checkbox" id="nchPush"><span>Push (mobile app, VPS phase)</span></label>
+    </div>
+    <h3 class="subhead">Notify me about</h3>
+    <div class="check-row">
+      <label class="voice-toggle"><input type="checkbox" id="ntyCall"><span>Calls</span></label>
+      <label class="voice-toggle"><input type="checkbox" id="ntyChat"><span>Chats</span></label>
+      <label class="voice-toggle"><input type="checkbox" id="ntyText"><span>Texts</span></label>
+      <label class="voice-toggle"><input type="checkbox" id="ntySocial"><span>Social</span></label>
+      <label class="voice-toggle"><input type="checkbox" id="ntySpam"><span>Spam</span></label>
+    </div>
+    <h3 class="subhead">Notification feed</h3>
+    <div id="notifFeed"></div>
+  </details>
+
+  <!-- Usage & plans -->
+  <details class="card panel" id="usagePanel" open>
+    <summary><h2>Usage and plan</h2><span class="pill pill-demo">Planned pricing · not on sale</span></summary>
+    <p class="helper">In the live product every call is answered at once with no busy signal; that concurrency arrives with telephony in the VPS phase. Minutes come from this demo's real call durations this month. Blocked and spam calls use no minutes. If you approach the cap we warn you — your plan never upgrades itself silently.</p>
+    <div class="progress" role="img" aria-label="Minutes used this month"><div class="progress-bar" id="usageMeter"></div></div>
+    <p id="usageText" class="helper"></p>
+    <div class="field-row">
+      <div class="field"><label for="planSelect">Demo plan (switch to see gating)</label>
+        <select id="planSelect"><option value="starter">Starter</option><option value="growth">Growth</option><option value="scale">Scale</option></select></div>
+      <div class="field"><label for="regionSelect">Region pricing</label>
+        <select id="regionSelect"><option value="IN">India</option><option value="US">US / UK</option></select></div>
+    </div>
+    <label class="voice-toggle"><input type="checkbox" id="annualToggle"><span>Annual billing (2 months free, planned)</span></label>
+    <p class="helper" id="trialNote"></p>
+  </details>
+
+  <!-- Widget settings -->
+  <details class="card panel" id="widgetPanel">
+    <summary><h2>Website chat and texting widget</h2><span class="pill pill-demo">Works on this page · embed: VPS phase</span></summary>
+    <p class="helper">One widget at a time: chat answers instantly from your knowledge with no contact details needed; texting captures a name and number and continues by SMS in the live product (simulated here). Try the bubble at the bottom right of this page.</p>
+    <div class="field-row">
+      <div class="field"><label for="widgetMode">Widget mode</label>
+        <select id="widgetMode"><option value="off">Off</option><option value="chat">Website chat</option><option value="texting">Website texting</option></select></div>
+      <div class="field"><label for="widgetColour">Widget colour</label>
+        <select id="widgetColour"><option value="teal">Reception teal</option><option value="amber">Desk-bell amber</option><option value="slate">Slate</option><option value="plum">Plum</option></select></div>
+    </div>
+    <div class="field"><label for="widgetHeading">Widget heading</label><input id="widgetHeading" type="text" maxlength="60"></div>
+    <div class="field"><label for="embedSnippet">Embed snippet for your website</label>
+      <textarea id="embedSnippet" rows="3" readonly></textarea>
+      <p class="helper">Goes live with your server in the VPS phase. WordPress and other site builders use the same snippet; a plugin comes later.</p></div>
+    <button class="btn btn-secondary" type="button" id="embedCopy">Copy snippet</button>
+  </details>
+
+  <!-- Integrations -->
+  <details class="card panel" id="integrationsPanel">
+    <summary><h2>Integrations</h2><span class="pill pill-demo">Connect in VPS phase</span></summary>
+    <p class="helper">Calendars, CRMs and channels connect with your own accounts in the VPS phase. Nothing here is connected in the demo, and no button pretends otherwise. The CRM rules below already preview against this demo's real call data.</p>
+    <div id="integrationCatalogue"></div>
+    <h3 class="subhead">CRM auto-logging rules</h3>
+    <div class="check-row">
+      <label class="voice-toggle"><input type="checkbox" id="crmMatch"><span>Match caller by phone</span></label>
+      <label class="voice-toggle"><input type="checkbox" id="crmCreate"><span>Create contact if new</span></label>
+      <label class="voice-toggle"><input type="checkbox" id="crmExSpam"><span>Exclude spam</span></label>
+      <label class="voice-toggle"><input type="checkbox" id="crmExHang"><span>Exclude hang-ups</span></label>
+      <label class="voice-toggle"><input type="checkbox" id="crmExNoName"><span>Exclude no-name callers</span></label>
+    </div>
+    <p class="helper">One CRM per account. Disconnecting stops logging immediately; history already logged stays. Existing contact data is never overwritten. Fields your CRM requires can be added as message-scenario questions so the agent asks new callers for them.</p>
+    <div id="crmPreview"></div>
+    <h3 class="subhead">Automation payload preview</h3>
+    <p class="helper">What a “new conversation” trigger would send to an automation tool. Preview only — no key, no send, in this demo.</p>
+    <pre class="payload" id="zapierPayload"></pre>
+    <p class="helper">Commerce pattern: order notes, returns and cancellations need explicit caller confirmation, and phone orders are completed with a secure payment link by text — card details are never taken on a call. Those actions connect with the store in the VPS phase.</p>
+    <h3 class="subhead">Order lookup verification (sample store)</h3>
+    <p class="helper">Order details are shared only after verification by phone, email or PIN. A name alone never counts. Sample order FD-1001 is in this demo's data.</p>
+    <form id="orderForm" class="stack-form">
+      <div class="field-row">
+        <div class="field"><label for="orderNo">Order number</label><input id="orderNo" type="text" maxlength="30" placeholder="FD-1001"></div>
+        <div class="field"><label for="orderVerify">Phone, email or PIN on the order</label><input id="orderVerify" type="text" maxlength="60"></div>
+      </div>
+      <button class="btn btn-secondary" type="submit">Verify and look up</button>
+      <p class="helper" id="orderResult" role="status"></p>
+    </form>
+  </details>
+
+  <!-- Forwarding guide -->
+  <details class="card panel" id="forwardingPanel">
+    <summary><h2>Call forwarding and launch checklist</h2><span class="pill pill-demo">Guide here · real numbers: VPS phase</span></summary>
+    <p class="helper">Keep your existing number and forward it to FrontDesk AI, or get a new business number in the VPS phase. Choose how forwarding should behave:</p>
+    <div class="check-row" role="radiogroup" aria-label="Forwarding mode">
+      <label class="voice-toggle"><input type="radio" name="fwdMode" value="unconditional"><span>All calls (unconditional)</span></label>
+      <label class="voice-toggle"><input type="radio" name="fwdMode" value="conditional"><span>Busy / no-answer / overflow</span></label>
+      <label class="voice-toggle"><input type="radio" name="fwdMode" value="after-hours"><span>After hours only</span></label>
+    </div>
+    <ol class="setup-list">
+      <li><strong>1.</strong> Open your phone's call settings and find call forwarding, or ask your carrier (Jio, Airtel, Vi, BSNL) for the forwarding option on your plan.</li>
+      <li><strong>2.</strong> Forward to the FrontDesk AI number we issue you at setup — never publish the owner's personal mobile.</li>
+      <li><strong>3.</strong> Confirm the exact carrier code or menu with your carrier before switching; codes differ by carrier and plan, so we do not print a one-size table.</li>
+      <li><strong>4.</strong> Make a test call from another phone and check the summary lands in your inbox.</li>
+    </ol>
+    <div class="field"><label for="fwdAreaCode">Preferred area code for a new business number</label>
+      <input id="fwdAreaCode" type="text" maxlength="10" placeholder="e.g. 080 for Bengaluru">
+      <p class="helper">Saved as a preference only. Numbers are issued by a licensed provider in the VPS phase — no number is reserved here.</p></div>
+    <h3 class="subhead">Launch checklist</h3>
+    <div id="fwdChecklist"></div>
+  </details>
+
+  <!-- Team & account -->
+  <details class="card panel" id="teamPanel">
+    <summary><h2>Team and account</h2><span class="pill pill-demo">Seats here · login: VPS phase</span></summary>
+    <p class="helper">Who can see the desk. Real logins and passwords arrive with accounts in the VPS phase — never send a password in chat.</p>
+    <div id="teamList"></div>
+    <form id="teamForm" class="stack-form">
+      <div class="field-row">
+        <div class="field"><label for="teamName">Name</label><input id="teamName" type="text" maxlength="60" required></div>
+        <div class="field"><label for="teamEmail">Email</label><input id="teamEmail" type="email" maxlength="80"></div>
+      </div>
+      <div class="field"><label for="teamRole">Role</label><select id="teamRole"><option value="admin">Admin</option><option value="viewer">Viewer</option><option value="owner">Owner</option></select></div>
+      <button class="btn btn-secondary" type="submit">Add team member</button>
+    </form>
+    <h3 class="subhead">Account settings</h3>
+    <div class="check-row">
+      <label class="voice-toggle"><input type="checkbox" id="acctRecording"><span>Record calls after consent (storage: VPS phase)</span></label>
+    </div>
+    <p class="helper" id="acctSmsNote"></p>
+    <p class="helper">Need help? Use the enquiry panel below — in-admin support chat arrives with accounts.</p>
+  </details>
+
   <!-- Pricing -->
   <section class="card" id="pricing" aria-labelledby="pricingTitle">
-    <div class="card-head"><div><h2 id="pricingTitle">Pricing</h2><p class="helper">Planned launch pricing — not on sale yet in this test version.</p></div></div>
-    <div class="pricing-grid">
-      <div class="price-box"><h3>Setup — ₹9,999 one-time</h3><ul><li>Business number setup</li><li>Business training (your services, staff and hours)</li><li>Greeting setup</li></ul></div>
-      <div class="price-box"><h3>Monthly — ₹2,999/mo</h3><ul><li>Call answering, day and after-hours</li><li>Booking diary</li><li>Call logs and callback queue</li></ul></div>
-    </div>
-    <p class="helper">For comparison, a full-time receptionist typically costs ₹15,000–20,000/mo (typical market range). Planned terms include cancel anytime — final terms are confirmed at launch.</p>
+    <div class="card-head"><div><h2 id="pricingTitle">Pricing</h2><p class="helper">Planned launch pricing — not on sale yet in this test version. Annual billing: 2 months free. A 7-day trial with all features and cancel-anytime terms are planned; final terms are confirmed at launch.</p></div></div>
+    <div class="pricing-grid pricing-grid-3" id="pricingGrid"></div>
+    <p class="helper">Setup is ₹9,999 one-time, done for you: number setup, business training and greeting setup. India Starter is ₹2,999/mo capped at about 400 minutes, then ₹7–9/min overage — we warn you first and never upgrade your plan silently. US/UK plans are planned at $79–149/mo. Multi-location and high-volume pricing is by quote.</p>
+    <p class="helper">For comparison, a full-time receptionist typically costs ₹15,000–20,000/mo (typical market range).</p>
     <div class="setup-strip">
       <h3>Set up in 3 steps</h3>
       <ol><li><strong>Day 1:</strong> we set up your number and train the agent on your business.</li><li><strong>Day 2:</strong> you test real calls and approve the greeting.</li><li><strong>Day 3:</strong> go live — calls are answered, booked and logged.</li></ol>
     </div>
+    <h3 class="subhead">What it does</h3>
+    <div class="feature-grid">
+      <div><h3>Answers every call</h3><p>Day, night and overflow, in your business name — with consent before anything is saved.</p></div>
+      <div><h3>Trained on your business</h3><p>Services, fees, hours, FAQs and pages you control, refreshed when you change them.</p></div>
+      <div><h3>Books and messages</h3><p>Direct diary booking or a booking link by text, plus message scenarios for every caller type.</p></div>
+      <div><h3>Transfers with a briefing</h3><p>Warm, cold or waterfall transfer to the right person, only inside the hours you set.</p></div>
+      <div><h3>Spam stays out</h3><p>Blocked and toll-free numbers never ring through; sales pitches end politely and are tagged.</p></div>
+      <div><h3>One inbox</h3><p>Calls, website chat, texts and social in one list, with summaries and notifications.</p></div>
+    </div>
+    <p class="helper">Built for clinics, salons, property firms, coaching centres and other appointment-led businesses. Agency and partner enquiries: use the enquiry panel below.</p>
   </section>
 
   <!-- Trust / FAQ -->
@@ -374,7 +689,7 @@
       <div><h3>Are callers' details saved without asking?</h3><p>No. Questions are answered without asking for any details. For a booking or a transfer the agent asks for consent first, and saves nothing personal without a yes. A caller who says no is still helped — briefed to the team as an anonymous caller — with no details stored.</p></div>
       <div><h3>What if the agent can't handle a call?</h3><p>It briefs you and warm-transfers the caller. If you don't answer, it promises a callback and puts it in the callback queue with a due time.</p></div>
       <div><h3>What happens after hours?</h3><p>The agent uses a closed-hours script: it books for the next open day or arranges a callback, so the enquiry is not lost.</p></div>
-      <div><h3>Which languages does it speak?</h3><p>Honestly: the live voice agent answers in English today. This demo shows Hindi and Hinglish scripts for review; they are not live yet.</p></div>
+      <div><h3>Which languages does it speak?</h3><p>Honestly: no live voice agent is deployed yet. English is planned first; this demo shows Hindi and Hinglish scripts for review.</p></div>
       <div><h3>Is this page my real data?</h3><p>No. This demo runs entirely in your browser with sample data. Nothing leaves this device.</p></div>
       <div><h3>How long does setup take?</h3><p>The planned setup is 3 steps over about 3 days: number and training, your test calls, then go-live.</p></div>
     </div>
@@ -395,7 +710,7 @@
   </section>
 
   <footer class="foot">
-    <p>FrontDesk AI demo — simulated calls, sample data, saved only in this browser. The real voice backend (LiveKit + Fish Audio) is in the <code>backend/</code> folder of this repo, ready for the VPS deploy.</p>
+    <p>FrontDesk AI demo v3 — simulated calls, sample data, saved only in this browser. Features that need telephony, accounts or payments are labelled VPS phase in place. The real voice backend is in the <code>backend/</code> folder of this repo, ready for the VPS deploy.</p>
     <p>Keyboard: <strong>s</strong> start a call · <strong>e</strong> end call · <strong>/</strong> search · <strong>t</strong> theme · <strong>?</strong> all shortcuts.</p>
   </footer>
 </main>
@@ -403,6 +718,29 @@
 <div class="mobile-cta">
   <button id="mobileWatch" class="btn btn-primary" type="button" onclick="document.getElementById('watchCallHero').click()">Watch the call</button>
   <a class="btn btn-secondary" href="#pricing">Pricing</a>
+</div>
+
+<div id="widgetWrap" class="widget-wrap">
+  <div id="widgetPanelBox" class="widget-box" hidden role="dialog" aria-labelledby="widgetTitle">
+    <div class="widget-head"><h2 id="widgetTitle">Chat with us</h2>
+      <button class="btn btn-quiet" type="button" id="widgetClose">Close</button></div>
+    <p class="helper" id="widgetModeNote"></p>
+    <p class="gate-note" id="widgetTakeoverNote" hidden>A team member has joined this conversation. The AI is paused.</p>
+    <ol id="widgetMessages" class="transcript widget-messages" aria-live="polite" aria-label="Widget conversation"></ol>
+    <form id="widgetForm" class="answer-form">
+      <label class="sr-only" for="widgetInput">Your message</label>
+      <input id="widgetInput" type="text" autocomplete="off" placeholder="Ask about fees, hours or booking">
+      <button class="btn btn-primary" type="submit">Send</button>
+    </form>
+    <form id="widgetTextingForm" class="stack-form" hidden>
+      <div class="field"><label for="wtName">Your name</label><input id="wtName" type="text" maxlength="60" required></div>
+      <div class="field"><label for="wtPhone">Mobile number</label><input id="wtPhone" type="tel" maxlength="20" required></div>
+      <div class="field"><label for="wtMessage">Message</label><textarea id="wtMessage" rows="2" maxlength="300"></textarea></div>
+      <button class="btn btn-primary" type="submit">Text me back</button>
+      <p class="helper">Simulated in this demo — the conversation and callback are created here; real SMS connects in the VPS phase.</p>
+    </form>
+  </div>
+  <button id="widgetBubble" class="widget-bubble" type="button" aria-expanded="false">Chat</button>
 </div>
 
 <div id="toast" class="toast" role="status" hidden></div>

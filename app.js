@@ -1,6 +1,7 @@
 "use strict";
-/* FrontDesk AI demo v2 — vanilla JS. Pure core first (tested in Node), DOM after. Zero external URLs. */
-const FD_STORE_KEY = "frontdesk-ai-v2";
+/* FrontDesk AI demo v3 — vanilla JS. Pure core first (tested in Node), DOM after. Zero external URLs. */
+const FD_STORE_KEY = "frontdesk-ai-v3";
+const FD_V2_KEY = "frontdesk-ai-v2";
 const FD_V1_KEY = "frontdesk-ai-v1";
 const DAY_MS = 86400000;
 
@@ -10,8 +11,36 @@ const OUTCOMES = {
   "callback": { label: "Callback promised", pill: "pill-callback" },
   "no-consent": { label: "No consent", pill: "pill-no-consent" },
   "ended": { label: "Ended early", pill: "pill-ended" },
-  "info": { label: "Information given", pill: "pill-info" }
+  "info": { label: "Information given", pill: "pill-info" },
+  "spam": { label: "Spam — ended", pill: "pill-spam" },
+  "rejected": { label: "Blocked — not answered", pill: "pill-spam" },
+  "message": { label: "Message taken", pill: "pill-callback" }
 };
+/* Planned pricing only (not on sale). India starter is our published plan;
+   growth/scale prices are quoted at launch — US/UK range $79-149/mo. */
+const PLANS = {
+  starter: { id:"starter", label:"Starter", minutes:400, scenarioLimit:2, waterfall:false, trainingFiles:false, textingWidget:false,
+    priceIN:"₹2,999/mo", priceUS:"$79/mo", note:"Capped at about 400 minutes. Overage ₹7-9/min (India), only after we warn you — never a silent auto-upgrade." },
+  growth: { id:"growth", label:"Growth", minutes:1000, scenarioLimit:5, waterfall:true, trainingFiles:true, textingWidget:true,
+    priceIN:"Quoted at launch", priceUS:"Within $79-149/mo", note:"For busier desks: waterfall transfers, training files and website texting." },
+  scale: { id:"scale", label:"Scale", minutes:2000, scenarioLimit:Infinity, waterfall:true, trainingFiles:true, textingWidget:true,
+    priceIN:"Custom quote", priceUS:"Custom quote", note:"Multi-location and high volume, by quote." }
+};
+const VOICE_STYLES = [
+  {id:"warm-female",label:"Warm — female",pitch:1.05,rate:1.0},{id:"warm-male",label:"Warm — male",pitch:0.92,rate:1.0},
+  {id:"bright-female",label:"Bright — female",pitch:1.18,rate:1.05},{id:"calm-male",label:"Calm — male",pitch:0.85,rate:0.94},
+  {id:"professional-female",label:"Professional — female",pitch:1.0,rate:0.98},{id:"professional-male",label:"Professional — male",pitch:0.9,rate:0.98},
+  {id:"friendly-female",label:"Friendly — female",pitch:1.12,rate:1.03},{id:"deep-male",label:"Deep — male",pitch:0.78,rate:0.95},
+  {id:"soft-female",label:"Soft — female",pitch:1.08,rate:0.93},{id:"crisp-neutral",label:"Crisp — neutral",pitch:1.0,rate:1.08}
+];
+const SAMPLE_CALLS = [
+  { id:"sample-booking", title:"Booking after hours", scenario:"A caller books tomorrow's slot at 9 pm.",
+    lines:[["Agent","Hello, Sunrise Care Clinic. We are closed right now. I can book you for the next open day."],["Caller","Tomorrow morning, general consultation."],["Agent","Booked — 10:00 tomorrow. A confirmation preview is shown in the demo; nothing is sent."]] },
+  { id:"sample-message", title:"Message scenario", scenario:"A caller leaves a detailed message for the team.",
+    lines:[["Agent","I can take a message. What is it about, and how urgent is it?"],["Caller","My report is ready to discuss. This week is fine."],["Agent","Noted. The team gets your name, number and reason in one summary."]] },
+  { id:"sample-spam", title:"Sales call ended politely", scenario:"A sales pitch is recognised and closed without wasting your minutes.",
+    lines:[["Caller","We sell discounted software subscriptions for clinics..."],["Agent","Thank you, we are not looking to buy anything today. Goodbye."],["Record","Tagged SPAM in the inbox. No contact created."]] }
+];
 
 function pad(n){ return String(n).padStart(2,"0"); }
 function dateKey(d){ return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()); }
@@ -86,7 +115,7 @@ function slotStatusFor(business, appointments, staffId, dateStr, startMin, durat
 function generateSlots(business, appointments, staffId, now, serviceName){
   now = now || new Date();
   const duration = serviceName ? serviceDuration(business, serviceName) : 30;
-  const open = timeToMin(business.open), close = timeToMin(business.close);
+  const open = timeToMin(business.open), close = timeToMin(business.close); // per-day overrides applied below
   const breakStart = business.breakStart ? timeToMin(business.breakStart) : null;
   const breakEnd = business.breakEnd ? timeToMin(business.breakEnd) : null;
   const horizon = business.horizon || 7;
@@ -95,11 +124,13 @@ function generateSlots(business, appointments, staffId, now, serviceName){
   for(let day=0; day<horizon; day++){
     const d = new Date(now.getTime()+day*DAY_MS); const key = dateKey(d);
     const label = d.toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short"});
-    const closed = closedDays.includes(d.getDay());
+    const hd = hoursForDay(business, d.getDay());
+    const dOpen = timeToMin(hd.open), dClose = timeToMin(hd.close);
+    const closed = hd.closed;
     const slots = [];
     if(!closed){
-      for(let m=open; m<close; m+=30){
-        if(m+duration>close) continue;
+      for(let m=dOpen; m<dClose; m+=30){
+        if(m+duration>dClose) continue;
         if(breakStart!=null && breakEnd!=null && m<breakEnd && m+duration>breakStart) continue;
         slots.push({time:minToTime(m), status: slotStatusFor(business, appointments, staffId, key, m, duration, now)});
       }
@@ -130,8 +161,9 @@ function attemptBook(state, slot, details, now){
     if(!elig.some(x=>x.id===staffId)) return {ok:false, reason:"staff-ineligible"};
   }
   const d = new Date(slot.date+"T00:00:00");
-  if((business.closedDays||[]).includes(d.getDay())) return {ok:false, reason:"closed-day"};
-  const start = timeToMin(slot.time), open = timeToMin(business.open), close = timeToMin(business.close);
+  const hd = hoursForDay(business, d.getDay());
+  if(hd.closed) return {ok:false, reason:"closed-day"};
+  const start = timeToMin(slot.time), open = timeToMin(hd.open), close = timeToMin(hd.close);
   if(start<open || start+duration>close) return {ok:false, reason:"outside-hours"};
   if(business.breakStart && business.breakEnd){
     const bs=timeToMin(business.breakStart), be=timeToMin(business.breakEnd);
@@ -211,6 +243,23 @@ function buildDirectory(state){
   });
   return Object.values(map).sort((a,b)=> (b.lastAt||"").localeCompare(a.lastAt||""));
 }
+function forgetCaller(state, phoneKey){
+  const key = normalizePhone(phoneKey||"") || phoneKey;
+  const known = (state.callers||[]).find(c=>normalizePhone(c.phone)===key);
+  const name = known ? known.name : "";
+  (state.logs||[]).forEach(l=>{ if(normalizePhone(l.phone||"")===key){
+    l.anonymous = true; l.callerName = null; l.phone = null; l.consent = false; l.transcript = [];
+    l.reason = "Not recorded"; l.tried = ""; l.urgency = ""; l.neededBy = ""; l.staff = "";
+    l.scenario = ""; l.textedLink = ""; l.transferAttempts = []; l.appointmentId = null;
+    l.summary = "Caller record erased at their request. No details retained."; } });
+  state.appointments = (state.appointments||[]).filter(a=>normalizePhone(a.phone||"")!==key);
+  state.callbacks = (state.callbacks||[]).filter(cb=>normalizePhone(cb.phone||"")!==key);
+  state.conversations = (state.conversations||[]).filter(c=>normalizePhone(c.phone||"")!==key);
+  if(state.notifications && Array.isArray(state.notifications.feed))
+    state.notifications.feed = state.notifications.feed.filter(f=>!(name && f.summary.includes(name)));
+  state.callers = (state.callers||[]).filter(x=>normalizePhone(x.phone)!==key);
+  return {ok:true};
+}
 function roiEstimate(missedPerWeek, avgValue){
   const missed = Math.max(0, Number(missedPerWeek)||0), val = Math.max(0, Number(avgValue)||0);
   const monthlyAtRisk = Math.round(missed*4*val);
@@ -223,25 +272,33 @@ function buildLogEntry(callLike, outcome, handedOff, durationSec){
   const d = (callLike&&callLike.data)||{};
   const consent = !!d.consent;
   const appt = callLike ? callLike.appointment : null;
-  const summary = !consent && outcome!=="info"
+  const summary = outcome==="spam" ? "Sales/scam call detected and politely ended. Tagged SPAM. No contact created."
+    : outcome==="rejected" ? "Blocked caller rejected before answering. No minutes used."
+    : outcome==="message" && consent ? (d.callerName||"Caller")+" left a message"+(d.scenarioName?(" ("+d.scenarioName+")"):"")+". "+(d.scenarioAnswers?d.scenarioAnswers.join(" "):"")
+    : !consent && outcome!=="info"
     ? "Caller declined consent. No details were stored."+(handedOff==="yes"?" Transferred without notes.":"")
-    : outcome==="info" ? (d.callerName||"Info caller")+" called for information. "+(d.faqTopic?("Asked about "+d.faqTopic+". "):"")+"No booking made."
+    : outcome==="info" ? "Info caller called for information. "+(d.faqTopic?("Asked about "+d.faqTopic+". "):"")+"No booking made."
     : (d.callerName||"Caller")+" called about "+(d.service||"an enquiry")+". "+(d.tried?("Already tried: "+d.tried+". "):"")+(appt?("Booked "+appt.time+" on "+appt.date+". "):"")+(outcome==="transferred"?"Warm-transferred to the owner after a briefing.":outcome==="callback"?"Callback promised.":"Call closed.");
   const log = { id:"log-"+Date.now(), at:new Date().toISOString(),
-    callerName: consent||outcome==="info" ? (d.callerName||null) : null,
-    phone: consent ? (d.phone||null) : null, anonymous: !(consent||outcome==="info"&&d.callerName),
-    reason: consent||outcome==="info" ? (d.service||d.faqTopic||"Enquiry") : "Not recorded",
+    callerName: consent ? (d.callerName||null) : null,
+    phone: consent ? (d.phone||null) : null, anonymous: !consent && outcome!=="info",
+    reason: outcome==="spam" ? "Spam / sales" : outcome==="rejected" ? "Blocked number" : consent||outcome==="info" ? (d.service||d.scenarioName||d.faqTopic||"Enquiry") : "Not recorded",
     tried: consent?d.tried||"":"", urgency: consent?d.urgency||"":"", summary, outcome, handedOff, consent,
     appointmentId: appt?appt.id:null, sample:false, durationSec: durationSec||0, staff: d.staffName||"", neededBy: d.neededBy||"",
-    transcript: consent ? ((callLike&&callLike.transcript)||[]).slice() : [], afterHours: !!(callLike&&callLike.afterHours) };
-  if(outcome==="info" && !d.callerName){ log.callerName = "Info caller"; log.anonymous = false; }
+    transcript: consent ? ((callLike&&callLike.transcript)||[]).slice() : [], afterHours: !!(callLike&&callLike.afterHours),
+    spam: outcome==="spam"||outcome==="rejected", scenario: d.scenarioName||"", transferAttempts: (callLike&&callLike.transferAttempts)||[],
+    textedLink: d.textedLink||"" };
+  if(outcome==="info"){ log.callerName = "Info caller"; }
   return log;
 }
 
 /* ---------------- Templates & seeds ---------------- */
 function isoAt(now, dayOffset, h, m){ const d=new Date(now.getTime()+dayOffset*DAY_MS); d.setHours(h,m,0,0); return d.toISOString(); }
 function templateBusiness(kind){
-  const base = { open:"09:00", close:"18:00", closedDays:[0], breakStart:"13:00", breakEnd:"14:00", horizon:7, tone:"Warm", language:"en" };
+  const base = { open:"09:00", close:"18:00", closedDays:[0], breakStart:"13:00", breakEnd:"14:00", horizon:7, tone:"Warm", language:"en",
+    pronunciation:"", email:"", overview:"", serviceAreas:[], altGreeting:"", altGreetingAllDay:false, disclaimerOn:false,
+    appointmentMode:"direct", overflowOnly:false, agentName:"", voiceStyle:"warm-female", askName:true, askSpellName:false,
+    collectEmail:false, dayHours:null };
   if(kind==="salon") return Object.assign({}, base, { name:"Glow & Grace Salon", type:"salon", open:"10:00", close:"20:00", closedDays:[1], breakStart:"14:00", breakEnd:"14:30",
     services:[{name:"Haircut",duration:45,staffIds:[]},{name:"Colouring",duration:90,staffIds:[]},{name:"Manicure and pedicure",duration:60,staffIds:[]},{name:"Bridal package",duration:120,staffIds:["st-meera"]}],
     staff:[{id:"st-meera",name:"Meera Kapoor",role:"Senior stylist"},{id:"st-jaya",name:"Jaya Nair",role:"Stylist"},{id:"st-rhea",name:"Rhea Bose",role:"Nail artist"}],
@@ -285,9 +342,9 @@ function seedFromTemplate(kind, now){
     { name:returningName, phone:returningPhone, note:"", consentOnFile:true },
     { name:"Vikram Rao", phone:"+91 98200 99988", note:"Asked us not to save details.", consentOnFile:false }
   ];
-  return { version:2, business:b, logs, appointments, callbacks, callers,
+  return withV3Defaults({ version:3, business:b, logs, appointments, callbacks, callers,
     setup:{ settingsSaved:false, templateChosen:true, callSimulated:false, appointmentBooked:false, callbackHandled:false, greetingCustomised:false },
-    theme:"light" };
+    theme:"light" }, now, true);
 }
 function seedState(now){ return seedFromTemplate("clinic", now||new Date()); }
 const TEMPLATES = { clinic:true, salon:true, "real-estate":true, coaching:true };
@@ -295,10 +352,8 @@ const TEMPLATES = { clinic:true, salon:true, "real-estate":true, coaching:true }
 /* ---------------- Validation & migration ---------------- */
 function isObj(x){ return x && typeof x==="object" && !Array.isArray(x); }
 function isHHMM(t){ return typeof t==="string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(t); }
-function validateState(s){
-  if(!isObj(s) || s.version!==2) return false;
-  if(!isObj(s.business)) return false;
-  const b = s.business;
+function validateBusiness(b){
+  if(!isObj(b)) return false;
   if(typeof b.name!=="string" || typeof b.open!=="string" || typeof b.close!=="string") return false;
   if(!isHHMM(b.open) || !isHHMM(b.close) || timeToMin(b.close) <= timeToMin(b.open)) return false;
   if(b.breakStart!=null && b.breakStart!=="" && !isHHMM(b.breakStart)) return false;
@@ -306,11 +361,55 @@ function validateState(s){
   if(!Array.isArray(b.services) || !b.services.every(x=>isObj(x)&&typeof x.name==="string"&&typeof x.duration==="number"&&Number.isFinite(x.duration)&&x.duration>0&&(!("staffIds" in x)||(Array.isArray(x.staffIds)&&x.staffIds.every(id=>typeof id==="string"))))) return false;
   if(!Array.isArray(b.staff) || !b.staff.every(x=>isObj(x)&&typeof x.id==="string"&&typeof x.name==="string")) return false;
   if(!Array.isArray(b.closedDays)) return false;
+  if(b.dayHours!=null){
+    if(!isObj(b.dayHours)) return false;
+    for(let d=0;d<7;d++){ const h=b.dayHours[d]||b.dayHours[String(d)]; if(h==null) continue;
+      if(!isObj(h) || typeof h.closed!=="boolean") return false;
+      if(!h.closed && (!isHHMM(h.open)||!isHHMM(h.close)||timeToMin(h.close)<=timeToMin(h.open))) return false; }
+  }
+  return true;
+}
+function validateV2Shape(s){
+  if(!isObj(s) || s.version!==2) return false;
+  if(!validateBusiness(s.business)) return false;
   if(!Array.isArray(s.logs) || !s.logs.every(l=>isObj(l)&&typeof l.id==="string"&&typeof l.at==="string"&&typeof l.outcome==="string"&&typeof l.consent==="boolean")) return false;
   if(!Array.isArray(s.appointments) || !s.appointments.every(a=>isObj(a)&&typeof a.id==="string"&&typeof a.date==="string"&&typeof a.time==="string"&&typeof a.status==="string")) return false;
   if(!Array.isArray(s.callbacks) || !s.callbacks.every(c=>isObj(c)&&typeof c.id==="string"&&typeof c.status==="string"&&typeof c.callerName==="string")) return false;
   if(!Array.isArray(s.callers) || !s.callers.every(c=>isObj(c)&&typeof c.name==="string"&&typeof c.phone==="string")) return false;
   if(typeof s.theme!=="string") return false;
+  return true;
+}
+function validateState(s){
+  if(!isObj(s) || s.version!==3) return false;
+  if(!validateBusiness(s.business)) return false;
+  if(!Array.isArray(s.logs) || !s.logs.every(l=>isObj(l)&&typeof l.id==="string"&&typeof l.at==="string"&&typeof l.outcome==="string"&&typeof l.consent==="boolean")) return false;
+  if(!Array.isArray(s.appointments) || !s.appointments.every(a=>isObj(a)&&typeof a.id==="string"&&typeof a.date==="string"&&typeof a.time==="string"&&typeof a.status==="string")) return false;
+  if(!Array.isArray(s.callbacks) || !s.callbacks.every(c=>isObj(c)&&typeof c.id==="string"&&typeof c.status==="string"&&typeof c.callerName==="string")) return false;
+  if(!Array.isArray(s.callers) || !s.callers.every(c=>isObj(c)&&typeof c.name==="string"&&typeof c.phone==="string")) return false;
+  if(typeof s.theme!=="string") return false;
+  if(!isObj(s.setup)) return false;
+  if(!isObj(s.commerce) || !Array.isArray(s.commerce.sampleOrders)) return false;
+  if(!isObj(s.knowledge) || !Array.isArray(s.knowledge.sources) || !Array.isArray(s.knowledge.pages) || !Array.isArray(s.knowledge.faqs) || !Array.isArray(s.knowledge.files)) return false;
+  if(!s.knowledge.sources.every(x=>isObj(x)&&typeof x.id==="string"&&typeof x.label==="string")) return false;
+  if(!s.knowledge.pages.every(x=>isObj(x)&&typeof x.id==="string"&&typeof x.url==="string")) return false;
+  if(!s.knowledge.files.every(x=>isObj(x)&&typeof x.id==="string"&&typeof x.name==="string")) return false;
+  if(typeof s.knowledge.notes!=="string") return false;
+  if(!s.knowledge.faqs.every(f=>isObj(f)&&typeof f.q==="string"&&typeof f.a==="string")) return false;
+  if(!Array.isArray(s.scenarios) || !s.scenarios.every(x=>isObj(x)&&typeof x.id==="string"&&typeof x.name==="string"&&Array.isArray(x.questions))) return false;
+  if(!Array.isArray(s.transferScenarios) || !s.transferScenarios.every(x=>isObj(x)&&typeof x.id==="string"&&Array.isArray(x.numbers)&&["warm","cold","waterfall"].includes(x.type))) return false;
+  if(!isObj(s.spam) || !Array.isArray(s.spam.blocked)) return false;
+  if(!Array.isArray(s.textLinks) || !s.textLinks.every(x=>isObj(x)&&typeof x.topic==="string")) return false;
+  if(!isObj(s.widget) || !["off","chat","texting"].includes(s.widget.mode)) return false;
+  if(!Array.isArray(s.conversations) || !s.conversations.every(c=>isObj(c)&&typeof c.id==="string"&&["call","chat","text","social"].includes(c.channel))) return false;
+  if(!isObj(s.notifications) || !Array.isArray(s.notifications.recipients) || !Array.isArray(s.notifications.feed) || !isObj(s.notifications.channels) || !isObj(s.notifications.types)) return false;
+  if(!s.notifications.recipients.every(r=>isObj(r)&&typeof r.name==="string")) return false;
+  if(!s.notifications.feed.every(f=>isObj(f)&&typeof f.id==="string"&&typeof f.summary==="string")) return false;
+  if(!isObj(s.plan) || !PLANS[s.plan.id]) return false;
+  if(!isObj(s.integrations) || !isObj(s.integrations.crmRules)) return false;
+  if(!Array.isArray(s.team) || !s.team.every(t=>isObj(t)&&typeof t.name==="string"&&["owner","admin","viewer"].includes(t.role))) return false;
+  if(!(s.draft===null || (isObj(s.draft)&&isObj(s.draft.business)))) return false;
+  if(!isObj(s.forwarding) || !isObj(s.forwarding.checklist)) return false;
+  if(!isObj(s.account)) return false;
   return true;
 }
 function migrateV1toV2(old, now){
@@ -330,8 +429,356 @@ function migrateV1toV2(old, now){
     logs.filter(l=>!l.anonymous && l.consent && l.phone).forEach(l=>{ callerMap[l.phone]={name:l.callerName||"Caller", phone:l.phone, note:"", consentOnFile:true}; });
     const state = { version:2, business, logs, appointments, callbacks, callers:Object.values(callerMap),
       setup:{ settingsSaved:false, templateChosen:true, callSimulated:false, appointmentBooked:false, callbackHandled:false, greetingCustomised:false }, theme: old.theme||"light" };
+    return validateV2Shape(state) ? state : null;
+  }catch(e){ return null; }
+}
+
+
+/* ---------------- v3 core: knowledge, scenarios, spam, transfers, usage ---------------- */
+function uid(prefix, now){ return prefix+"-"+((now?now.getTime():Date.now()))+"-"+Math.floor(Math.random()*1e5); }
+function defaultFaqs(b){
+  return [
+    {id:"faq-fees", q:"What are your fees?", a:b.fees||"Fees are confirmed when you book."},
+    {id:"faq-hours", q:"What are your opening hours?", a:"We are open "+b.open+" to "+b.close+"."},
+    {id:"faq-address", q:"Where are you located?", a:b.address||"Address available on request."}
+  ];
+}
+function withV3Defaults(state, now, seedSamples){
+  now = now || new Date();
+  const b = state.business;
+  const defaults = { pronunciation:"", email:"", overview:"", serviceAreas:[], altGreeting:"", altGreetingAllDay:false,
+    disclaimerOn:false, appointmentMode:"direct", overflowOnly:false, agentName:"", voiceStyle:"warm-female",
+    askName:true, askSpellName:false, collectEmail:false, dayHours:null };
+  Object.keys(defaults).forEach(k=>{ if(b[k]===undefined) b[k]=defaults[k]; });
+  if(!state.knowledge) state.knowledge = {
+    sources: seedSamples ? [{id:"src-sample", type:"paste", label:"Sample profile text (demo)", addedAt:now.toISOString(), lastTrainedAt:now.toISOString()}] : [],
+    pages: seedSamples ? [
+      {id:"page-home", url:"your-website.example/", title:"Home (sample)", enabled:true},
+      {id:"page-services", url:"your-website.example/services", title:"Services (sample)", enabled:true},
+      {id:"page-offers", url:"your-website.example/offers", title:"Offers (sample)", enabled:false}] : [],
+    notes: [b.fees, b.documents].filter(Boolean).join("\n"),
+    faqs: defaultFaqs(b), files: [] };
+  if(!state.scenarios) state.scenarios = [
+    {id:"sc-message", name:"Leave a message", brief:"Caller wants the team to call back. Collect what it is about, how urgent it is, and the best time to reach them.",
+     questions:["What is the message about?","How urgent is it?","What is the best time to call you back?"], enabled:true}];
+  if(!state.transferScenarios) state.transferScenarios = [
+    {id:"tr-owner", name:"Owner", numbers: b.transfer?[b.transfer]:[], type:"warm", days:[0,1,2,3,4,5,6], from:"00:00", to:"23:59", collectFirst:true, enabled:true}];
+  if(!state.spam) state.spam = { blocked:[], blockTollFree:false, detectSales:true };
+  if(!state.textLinks) state.textLinks = [
+    {id:"link-directions", topic:"directions", url:"your-website.example/directions"},
+    {id:"link-booking", topic:"booking", url:"your-website.example/book"}];
+  if(!state.widget) state.widget = { mode:"chat", colour:"teal", heading:"Chat with us" };
+  if(!state.conversations) state.conversations = seedSamples ? [
+    {id:"conv-sample-chat", channel:"chat", at:isoAt(now,0,9,50), name:"Website visitor (sample)", phone:"", summary:"Asked about fees in website chat. Answered from business knowledge.", outcome:"info", spam:false, sample:true, humanTakeover:false,
+     messages:[{who:"caller",text:"What are your fees?"},{who:"agent",text:b.fees||"Fees are confirmed when you book."}]},
+    {id:"conv-sample-social", channel:"social", at:isoAt(now,0,10,5), name:"Social DM (simulated sample)", phone:"", summary:"Simulated social message. Real social channels connect in the VPS phase.", outcome:"info", spam:false, sample:true, humanTakeover:false,
+     messages:[{who:"caller",text:"Are you open on Sunday?"},{who:"agent",text:"Our hours are "+b.open+" to "+b.close+". Closed days are listed in settings."}]}
+  ] : [];
+  if(!state.notifications) state.notifications = {
+    recipients:[{id:"rcpt-owner", name:"Owner", email:b.email||"", phone:b.transfer||""}],
+    channels:{email:true, sms:true, push:false},
+    types:{call:true, chat:true, text:true, social:true, spam:false}, feed:[] };
+  if(!state.plan) state.plan = { id:"growth", region:"IN", trialEndsAt:new Date(now.getTime()+7*DAY_MS).toISOString(), annual:false };
+  if(!state.integrations) state.integrations = { crmRules:{matchByPhone:true, createIfNew:true, excludeSpam:true, excludeHangups:true, excludeNoName:true}, connectedCrm:null };
+  if(!state.team) state.team = [{id:"team-owner", name:"Owner", email:b.email||"", role:"owner"}];
+  if(state.draft===undefined) state.draft = null;
+  if(!state.forwarding) state.forwarding = { mode:"conditional", checklist:{}, testCallDone:false };
+  if(!state.account) state.account = { recordingOn:true, smsCompliance:"not-verified", supportNote:"" };
+  if(!state.setup) state.setup = { settingsSaved:false, templateChosen:true, callSimulated:false, appointmentBooked:false, callbackHandled:false, greetingCustomised:false };
+  if(!state.commerce) state.commerce = { sampleOrders:[
+    {orderNo:"FD-1001", phone:"+91 98200 12345", email:"priya@example.in", pin:"560038", status:"Sample order: packed, dispatch tomorrow."}] };
+  state.version = 3;
+  return state;
+}
+function migrateV2toV3(old, now){
+  try{
+    if(!validateV2Shape(old)) return null;
+    const state = JSON.parse(JSON.stringify(old));
+    withV3Defaults(state, now||new Date(), false);
     return validateState(state) ? state : null;
   }catch(e){ return null; }
+}
+function hoursForDay(business, dow){
+  if(business.dayHours){
+    const h = business.dayHours[dow] || business.dayHours[String(dow)];
+    if(h) return { open:h.open||business.open, close:h.close||business.close, closed:!!h.closed };
+  }
+  return { open:business.open, close:business.close, closed:(business.closedDays||[]).includes(dow) };
+}
+function parseTrainingText(text){
+  const raw = String(text||""); const lines = raw.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+  const out = { name:"", phone:"", email:"", address:"", open:"", close:"", services:[], faqs:[], pages:[], overview:"" };
+  const email = raw.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/); if(email) out.email = email[0];
+  const phone = raw.match(/(?:\+91[\s-]?|0)?[6-9]\d{4}[\s-]?\d{5}/); if(phone) out.phone = formatPhone(phone[0]) || phone[0];
+  const toHHMM = (h,m,ap)=>{ let hh=Number(h); if(ap){ const a=ap.toLowerCase(); if(a.startsWith("p")&&hh<12)hh+=12; if(a.startsWith("a")&&hh===12)hh=0; } return pad(hh)+":"+pad(Number(m||0)); };
+  const hours = raw.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:-|–|to)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i);
+  if(hours && (hours[3]||hours[6]||hours[2]||hours[5])){ out.open = toHHMM(hours[1],hours[2],hours[3]||hours[6]); out.close = toHHMM(hours[4],hours[5],hours[6]); }
+  lines.forEach(l=>{
+    const kv = l.match(/^([^:]{2,30}):\s*(.+)$/);
+    if(kv){
+      const k = kv[1].toLowerCase(), v = kv[2].trim();
+      if(/^(name|business|clinic|salon|company)$/.test(k)) out.name = v;
+      else if(/address|located/.test(k)) out.address = v;
+      else if(/services?|offerings?/.test(k)) out.services = v.split(/[,;•]/).map(x=>x.trim()).filter(Boolean).slice(0,12);
+      else if(/about|overview|description/.test(k)) out.overview = v;
+      return;
+    }
+    const url = l.match(/\b((?:[a-z0-9-]+\.)+(?:com|in|co\.in|net|org|example)(?:\/[^\s]*)?)/i);
+    if(url && !l.includes("@")) out.pages.push({url:url[1], title:url[1]});
+  });
+  for(let i=0;i<lines.length;i++){
+    const q = lines[i].match(/^Q[:.)]\s*(.+)$/i);
+    if(q && lines[i+1] && /^A[:.)]\s*/i.test(lines[i+1])) out.faqs.push({q:q[1].trim(), a:lines[i+1].replace(/^A[:.)]\s*/i,"").trim()});
+  }
+  if(!out.name && lines.length && lines[0].length<=60 && !lines[0].includes(":") && !lines[0].includes("@")) out.name = lines[0];
+  if(!out.overview){ const long = lines.find(l=>l.length>80); if(long) out.overview = long.slice(0,300); }
+  out.pages = out.pages.slice(0,200);
+  return out;
+}
+function applyTrainingParse(state, parsed, now){
+  now = now || new Date(); const b = state.business; const applied = [];
+  if(parsed.name){ b.name = parsed.name; applied.push("name"); }
+  if(parsed.email){ b.email = parsed.email; applied.push("email"); }
+  if(parsed.address){ b.address = parsed.address; applied.push("address"); }
+  if(parsed.overview){ b.overview = parsed.overview; applied.push("overview"); }
+  if(parsed.open && parsed.close && timeToMin(parsed.close)>timeToMin(parsed.open)){ b.open=parsed.open; b.close=parsed.close; applied.push("hours"); }
+  if(parsed.services && parsed.services.length){
+    b.services = parsed.services.map(n=>{ const ex=(b.services||[]).find(s=>s.name.toLowerCase()===n.toLowerCase());
+      return ex || {name:n, duration:30, staffIds:[]}; });
+    applied.push("services");
+  }
+  if(parsed.faqs && parsed.faqs.length){
+    parsed.faqs.forEach(f=>{ if(state.knowledge.faqs.length<20 && !state.knowledge.faqs.some(x=>x.q.toLowerCase()===f.q.toLowerCase()))
+      state.knowledge.faqs.push({id:uid("faq",now), q:f.q, a:f.a}); });
+    applied.push("faqs");
+  }
+  if(parsed.pages && parsed.pages.length){
+    parsed.pages.forEach(pg=>{ if(state.knowledge.pages.length<200 && !state.knowledge.pages.some(x=>x.url===pg.url))
+      state.knowledge.pages.push({id:uid("page",now), url:pg.url, title:pg.title||pg.url, enabled:true}); });
+    applied.push("pages");
+  }
+  state.knowledge.sources.push({id:uid("src",now), type:"paste", label:"Pasted profile text", addedAt:now.toISOString(), lastTrainedAt:now.toISOString()});
+  return applied;
+}
+function refreshKnowledge(state, sourceId, now){
+  now = now || new Date();
+  const src = state.knowledge.sources.find(x=>x.id===sourceId);
+  if(!src) return {ok:false, reason:"not-found"};
+  const last = src.lastTrainedAt ? new Date(src.lastTrainedAt).getTime() : 0;
+  if(now.getTime()-last < DAY_MS) return {ok:false, reason:"cooldown", nextAt:new Date(last+DAY_MS).toISOString()};
+  src.lastTrainedAt = now.toISOString();
+  return {ok:true};
+}
+function wordSet(t){ return new Set(String(t||"").toLowerCase().replace(/[^a-z0-9\s]/g," ").split(/\s+/).filter(w=>w.length>2)); }
+function overlapScore(text, target){
+  const a = wordSet(text), b = wordSet(target); let n=0; a.forEach(w=>{ if(b.has(w)) n++; }); return n;
+}
+function matchScenario(scenarios, text){
+  let best=null, bestScore=0;
+  (scenarios||[]).filter(s=>s.enabled!==false).forEach(s=>{
+    const score = overlapScore(text, s.name+" "+s.brief)*2 + overlapScore(text, s.name);
+    if(score>bestScore){ bestScore=score; best=s; }
+  });
+  return bestScore>=2 ? best : null;
+}
+function suggestScenarioBrief(name, business){
+  const svc = (business.services||[]).map(s=>s.name).slice(0,3).join(", ");
+  return "Caller type: "+(name||"new caller")+". Greet them as "+business.name+", find out what they need"
+    + (svc ? " (we offer "+svc+")" : "") + ", ask how urgent it is and the best callback time, then summarise for the team. "
+    + "Local suggestion from your business details — edit it before use.";
+}
+function matchTextLink(links, text){
+  const t = String(text||"").toLowerCase();
+  return (links||[]).find(l=>l.topic && t.includes(l.topic.toLowerCase())) || null;
+}
+function matchFaq(faqs, text){
+  let best=null, bestScore=0;
+  (faqs||[]).forEach(f=>{ const sc = overlapScore(text, f.q); if(sc>bestScore){ bestScore=sc; best=f; } });
+  return bestScore>=2 ? best : null;
+}
+function isTollFree(phone){
+  const d = String(phone||"").replace(/[^\d]/g,"");
+  return /^(1)?(800|888|877|866|855|844|833)\d{7}$/.test(d) || /^1800\d{6,7}$/.test(d) || /^1860\d{6,7}$/.test(d);
+}
+const SALES_WORDS = ["sell you","sales offer","discounted software","subscription offer","limited offer","buy now","marketing call","seo services","loan offer","credit card offer","we sell","promotional"];
+function isSalesText(text){ const t=String(text||"").toLowerCase(); return SALES_WORDS.some(w=>t.includes(w)); }
+function spamCheck(state, phone, text){
+  const norm = normalizePhone(phone||"");
+  const blocked = (state.spam.blocked||[]).some(x=>{ const bx=normalizePhone(x); return (norm&&bx&&norm===bx) || String(x).replace(/[^\d]/g,"")===String(phone||"").replace(/[^\d]/g,""); });
+  if(blocked) return {action:"reject", reason:"blocked-number", minutes:0};
+  if(state.spam.blockTollFree && isTollFree(phone)) return {action:"reject", reason:"toll-free", minutes:0};
+  if(state.spam.detectSales && text && isSalesText(text)) return {action:"spam", reason:"sales-detected", minutes:0};
+  return {action:"allow", reason:""};
+}
+function transferAvailable(sc, now){
+  now = now || new Date();
+  if(!sc || sc.enabled===false || !sc.numbers || !sc.numbers.length) return false;
+  if(Array.isArray(sc.days) && sc.days.length && !sc.days.includes(now.getDay())) return false;
+  const m = now.getHours()*60+now.getMinutes();
+  return m>=timeToMin(sc.from||"00:00") && m<=timeToMin(sc.to||"23:59");
+}
+function pickTransferScenario(state, now, name){
+  const waterfallAllowed = !state.plan || planLimits(state.plan.id).waterfall;
+  const list = (state.transferScenarios||[]).filter(sc=>transferAvailable(sc, now) && (waterfallAllowed || sc.type!=="waterfall"));
+  if(name){ const hit = list.find(sc=>sc.name.toLowerCase()===String(name).toLowerCase()); if(hit) return hit; }
+  return list[0] || null;
+}
+function waterfallPlan(sc, answerIndex){
+  const numbers = (sc.numbers||[]).slice(0,5);
+  return numbers.map((num,i)=>({ number:num, ringSeconds:30,
+    result: answerIndex==null ? "no-answer" : (i<answerIndex ? "no-answer" : i===answerIndex ? "answered" : "not-tried") }));
+}
+function planLimits(planId){ return PLANS[planId] || PLANS.starter; }
+function canAddScenario(state){
+  const lim = planLimits(state.plan.id).scenarioLimit;
+  return { ok: state.scenarios.length < lim, limit: lim, used: state.scenarios.length };
+}
+function usageMinutes(logs, now){
+  now = now || new Date();
+  const sec = (logs||[]).filter(l=>{
+    const d = new Date(l.at);
+    return d.getFullYear()===now.getFullYear() && d.getMonth()===now.getMonth() && l.outcome!=="rejected" && l.outcome!=="spam";
+  }).reduce((a,l)=>a+(Number(l.durationSec)||0),0);
+  return Math.ceil(sec/60);
+}
+function usageStatus(state, now){
+  const used = usageMinutes(state.logs, now);
+  const cap = planLimits(state.plan.id).minutes;
+  const over = Math.max(0, used-cap);
+  return { used, cap, pct: cap?Math.min(100, Math.round(used/cap*100)):0,
+    warn: used>=cap*0.8 && used<cap, over, overageLow: over*7, overageHigh: over*9,
+    message: over>0 ? "Over the planned cap by "+over+" min. We warn you and let you choose — no silent auto-upgrade."
+      : used>=cap*0.8 ? "Approaching the planned minute cap. We will warn you before any overage."
+      : "Within the planned minute cap." };
+}
+function crmLogPreview(state){
+  const rules = state.integrations.crmRules; const known = new Set((state.callers||[]).map(c=>normalizePhone(c.phone)).filter(Boolean));
+  return (state.logs||[]).slice().sort((a,b)=>new Date(b.at)-new Date(a.at)).map(l=>{
+    let action = "log", why = "Summary would be logged to the CRM (simulated preview).";
+    if(rules.excludeSpam && (l.outcome==="spam"||l.outcome==="rejected"||l.spam)){ action="skip"; why="Excluded: spam filter on."; }
+    else if(rules.excludeHangups && l.outcome==="ended" && (l.durationSec||0)<15){ action="skip"; why="Excluded: hang-up filter on."; }
+    else if(!l.consent){ action="skip"; why="No consent — nothing personal is logged."; }
+    else if(rules.excludeNoName && !l.callerName){ action="skip"; why="Excluded: no-name filter on."; }
+    else if(rules.matchByPhone && l.phone && known.has(normalizePhone(l.phone))){ action="match"; why="Matched existing contact by phone. Existing data is never overwritten."; }
+    else if(rules.createIfNew){ action="create"; why="New contact would be created, then the summary logged."; }
+    else { action="skip"; why="Create-if-new is off and no match found."; }
+    return { id:l.id, caller:l.callerName||"Anonymous caller", outcome:l.outcome, action, why };
+  });
+}
+function widgetAnswer(state, text){
+  const b = state.business; const t = String(text||"").toLowerCase();
+  const faq = matchFaq(state.knowledge.faqs, text);
+  if(faq) return faq.a;
+  if(/fee|price|cost|charge/.test(t)) return b.fees || "Fees are confirmed when you book.";
+  if(/hour|open|close|timing|when/.test(t)) return "We are open "+b.open+" to "+b.close+(b.closedDays&&b.closedDays.length?". Closed days are shown in our settings.":".");
+  if(/where|address|location|reach/.test(t)) return b.address || "Address available on request.";
+  if(/area|serve|locality|deliver/.test(t)) return (b.serviceAreas&&b.serviceAreas.length) ? "We serve "+b.serviceAreas.join(", ")+"." : "Tell us your area and the team will confirm coverage.";
+  if(/book|appointment|slot/.test(t)) return b.appointmentMode==="link" ? "Use the booking link the team texts you, or leave your name and number here." : "I can help you book. Leave your name and phone, or call us and the front desk will book a slot.";
+  const notes = state.knowledge.notes||"";
+  const line = notes.split(/\n/).find(l=>l.trim() && overlapScore(text,l)>=2);
+  if(line) return line.trim();
+  return "I do not have that answer yet. Leave your name and number and the team will get back to you.";
+}
+function captureWidgetTexting(state, input, now){
+  now = now || new Date();
+  const name = String(input.name||"").trim(), phone = String(input.phone||"").trim(), message = String(input.message||"").trim();
+  if(!name) return {ok:false, reason:"name"};
+  if(!validPhone(phone)) return {ok:false, reason:"phone"};
+  const conv = { id:uid("conv",now), channel:"text", at:now.toISOString(), name, phone:formatPhone(phone),
+    summary:(message||"Website texting request")+" (simulated text — real SMS connects in the VPS phase)",
+    outcome:"callback", spam:false, sample:false, humanTakeover:false,
+    messages:[{who:"caller", text:message||"Please call me back."}] };
+  state.conversations.push(conv);
+  const due = new Date(now.getTime()+2*3600000);
+  state.callbacks.push({id:uid("cb",now), callerName:name, phone:formatPhone(phone), reason:"Website texting: "+(message||"callback"), due:due.toISOString(), status:"open", sample:false, createdAt:now.toISOString()});
+  return {ok:true, conversation:conv};
+}
+function unifiedInbox(state){
+  const calls = (state.logs||[]).map(l=>({ id:"inbox-"+l.id, channel:"call", at:l.at, name:l.anonymous?"Anonymous caller":(l.callerName||"Caller"),
+    phone:l.phone||"", summary:l.summary||"", outcome:l.outcome, spam:!!l.spam||l.outcome==="spam"||l.outcome==="rejected",
+    sample:!!l.sample, messages:l.transcript||[], logId:l.id }));
+  const rest = (state.conversations||[]).map(c=>Object.assign({}, c, {spam:!!c.spam}));
+  return calls.concat(rest).sort((a,b)=>new Date(b.at)-new Date(a.at));
+}
+function inboxFilter(entries, channel, query, spamOnly){
+  const q = String(query||"").trim().toLowerCase();
+  return (entries||[]).filter(e=>{
+    if(channel && channel!=="all" && e.channel!==channel) return false;
+    if(spamOnly && !e.spam) return false;
+    if(q && ![e.name,e.phone,e.summary,e.outcome].join(" ").toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+function pushNotification(state, entry, now){
+  now = now || new Date();
+  const n = state.notifications;
+  if(n.types[entry.channel]===false) return null;
+  if(entry.spam && !n.types.spam) return null;
+  const chans = Object.keys(n.channels).filter(k=>n.channels[k]);
+  const item = { id:uid("ntf",now), at:now.toISOString(), channel:entry.channel, title:"New "+entry.channel+" conversation",
+    summary:entry.summary||"", recipients:n.recipients.map(r=>r.name), via:chans,
+    delivery:"In-app feed only in this demo. Email/SMS/push sending connects in the VPS phase." };
+  n.feed.unshift(item); n.feed = n.feed.slice(0,50);
+  return item;
+}
+function saveDraft(state, businessSnapshot, now){
+  state.draft = { business: JSON.parse(JSON.stringify(businessSnapshot)), savedAt:(now||new Date()).toISOString() };
+  return state.draft;
+}
+function publishDraft(state){
+  if(!state.draft) return {ok:false, reason:"no-draft"};
+  state.business = JSON.parse(JSON.stringify(state.draft.business));
+  state.draft = null;
+  return {ok:true};
+}
+function discardDraft(state){ const had = !!state.draft; state.draft = null; return {ok:had}; }
+function greetingFor(business, strings, opts){
+  opts = opts || {};
+  let line;
+  if(opts.afterHours && business.altGreeting) line = business.altGreeting;
+  else if(business.altGreetingAllDay && business.altGreeting) line = business.altGreeting;
+  else if(opts.afterHours) line = strings.closedGreeting(business);
+  else line = strings.greeting(business, business.tone);
+  if(business.disclaimerOn) line += " This call is answered by an AI assistant and may be recorded with your consent.";
+  return line;
+}
+function isOutsideHours(business, now){
+  now = now || new Date();
+  const hd = hoursForDay(business, now.getDay());
+  if(hd.closed) return true;
+  const m = now.getHours()*60+now.getMinutes();
+  return m < timeToMin(hd.open) || m >= timeToMin(hd.close);
+}
+function overflowDecision(business, now, teamBusy, afterHours){
+  if(afterHours) return {answer:true, reason:"after-hours"};
+  if(!business.overflowOnly) return {answer:true, reason:"always-on"};
+  return teamBusy ? {answer:true, reason:"overflow-team-busy"} : {answer:false, reason:"overflow-team-free"};
+}
+function verifyOrderLookup(orders, input){
+  const order = (orders||[]).find(o=>o.orderNo===String(input.orderNo||"").trim());
+  if(!order) return {ok:false, reason:"not-found"};
+  const phoneOk = input.phone && normalizePhone(input.phone) && normalizePhone(input.phone)===normalizePhone(order.phone);
+  const emailOk = input.email && String(input.email).trim().toLowerCase()===String(order.email).toLowerCase();
+  const pinOk = input.pin && String(input.pin).trim()===String(order.pin);
+  if(!(phoneOk||emailOk||pinOk)) return {ok:false, reason:"verification-failed", note:"Name alone never counts as verification."};
+  return {ok:true, status:order.status};
+}
+function metaWindowOpen(conversation, now){
+  now = now || new Date();
+  const last = conversation && conversation.at ? new Date(conversation.at).getTime() : 0;
+  return now.getTime()-last < DAY_MS;
+}
+function quickStartItems(state){
+  const s = state.setup||{};
+  return [
+    {done:!!s.templateChosen, label:"Pick your business type", hint:"Template cards above the simulator."},
+    {done:state.knowledge.sources.length>0, label:"Train from your profile text", hint:"Paste website or profile text in Knowledge and training."},
+    {done:!!s.settingsSaved, label:"Save business details", hint:"Business settings, then Publish if you used a draft."},
+    {done:state.scenarios.length>0, label:"Set a message scenario", hint:"Tell the agent what to collect from each caller type."},
+    {done:!!s.callSimulated, label:"Run a test call", hint:"Simulate an incoming call."},
+    {done:state.forwarding.testCallDone, label:"Finish the forwarding checklist", hint:"Forwarding guide section. Real forwarding connects in the VPS phase."},
+    {done:state.widget.mode!=="off", label:"Turn on the website widget", hint:"Chat or texting — one at a time."}
+  ];
 }
 
 /* ---------------- Agent script strings ---------------- */
@@ -385,10 +832,22 @@ const STRINGS = {
     faqFeesFallback:"Fees booking ke time confirm hongi.", faqAddressFallback:"Address request par available hai.", faqDocumentsFallback:"Koi specific documents nahi chahiye.",
     noAnswerOpener:"Sorry, team abhi phone nahi utha pa rahi hai.", noCallbackNoPhone:"Bina number ke team aapko wapas call nahi kar sakti, isliye please opening hours mein humein call karein, hum tab aapki help karenge.", slotIntro:"Yeh available slots hain. Jo aapke liye sahi ho, woh choose karein." }
 };
+
+STRINGS.es = Object.assign({}, STRINGS.en, {
+  greeting:(b)=>"Hola, "+b.name+".", greetingTone:{Warm:(b)=>"Hola, "+b.name+".",Professional:(b)=>"Buenos días, gracias por llamar a "+b.name+".",Brief:(b)=>b.name+"."},
+  disclosure:"Soy la recepción con IA. Puedo tomar sus datos y reservar una cita o pasarle con el equipo. (Basic Spanish greeting in this demo.)",
+  consentAsk:"¿Puedo guardar sus datos para esta llamada?", askName:"Gracias. ¿Cuál es su nombre?",
+  askIntent:"¿En qué puedo ayudarle hoy?", closing:"Gracias por llamar. Adiós.",
+  closingTone:{Warm:"Gracias por llamar. Adiós.",Professional:"Gracias por su tiempo. Adiós.",Brief:"Gracias. Adiós."}
+});
 if (typeof module!=="undefined" && module.exports){
   module.exports = { OUTCOMES, pad, dateKey, timeToMin, minToTime, esc, normalizePhone, validPhone, formatPhone, maskPhone,
     parseConsent, serviceDuration, generateSlots, attemptBook, rescheduleAppointment, nextFreeSlot, logsToCsv, analytics,
-    buildDirectory, roiEstimate, seedState, seedFromTemplate, templateBusiness, TEMPLATES, validateState, migrateV1toV2, STRINGS, DAY_MS, isUrgentText, eligibleStaff, buildLogEntry, slotStatusFor };
+    buildDirectory, roiEstimate, seedState, seedFromTemplate, templateBusiness, TEMPLATES, validateState, migrateV1toV2, STRINGS, DAY_MS, isUrgentText, eligibleStaff, buildLogEntry, slotStatusFor, PLANS, VOICE_STYLES, SAMPLE_CALLS, withV3Defaults, migrateV2toV3, validateV2Shape,
+    hoursForDay, parseTrainingText, applyTrainingParse, refreshKnowledge, matchScenario, suggestScenarioBrief, matchTextLink, matchFaq,
+    isTollFree, isSalesText, spamCheck, transferAvailable, pickTransferScenario, waterfallPlan, planLimits, canAddScenario,
+    usageMinutes, usageStatus, crmLogPreview, widgetAnswer, captureWidgetTexting, unifiedInbox, inboxFilter, pushNotification,
+    saveDraft, publishDraft, discardDraft, greetingFor, overflowDecision, verifyOrderLookup, forgetCaller, isOutsideHours, metaWindowOpen, quickStartItems };
 }
 
 /* ---------------- DOM app ---------------- */
@@ -405,18 +864,26 @@ function probeStorage(){
 function loadState(){
   probeStorage();
   try{
-    const raw2 = localStorage.getItem(FD_STORE_KEY);
-    if(raw2){
+    const raw3 = localStorage.getItem(FD_STORE_KEY);
+    if(raw3){
       let parsed = null;
-      try{ parsed = JSON.parse(raw2); }catch(e){ loadNotice = "reset"; return seedState(new Date()); }
+      try{ parsed = JSON.parse(raw3); }catch(e){ loadNotice = "reset"; return seedState(new Date()); }
+      if(isObj(parsed) && isObj(parsed.business)) withV3Defaults(parsed, new Date(), false);
       if(validateState(parsed)) return parsed;
+      loadNotice = "reset"; return seedState(new Date());
+    }
+    const raw2 = localStorage.getItem(FD_V2_KEY);
+    if(raw2){
+      let migrated = null;
+      try{ migrated = migrateV2toV3(JSON.parse(raw2), new Date()); }catch(e){ migrated = null; }
+      if(migrated){ loadNotice = "migrated"; return migrated; }
       loadNotice = "reset"; return seedState(new Date());
     }
     const raw1 = localStorage.getItem(FD_V1_KEY);
     if(raw1){
-      let migrated = null, parseFailed = false;
-      try{ migrated = migrateV1toV2(JSON.parse(raw1)); }catch(e){ migrated = null; parseFailed = true; }
-      if(migrated) return migrated;
+      let migrated = null;
+      try{ const v2 = migrateV1toV2(JSON.parse(raw1)); migrated = v2 ? migrateV2toV3(v2, new Date()) : null; }catch(e){ migrated = null; }
+      if(migrated){ loadNotice = "migrated"; return migrated; }
       loadNotice = "reset"; return seedState(new Date());
     }
   }catch(e){ /* fall through */ }
@@ -440,7 +907,9 @@ const PERSONAS = {
   new: { label:"New enquiry", phone:"+91 98200 12345", answers:{ name:"Priya Nair", phone:"+91 98200 12345", tried:"Nothing yet", urgency:"Routine", neededBy:"This week" } },
   urgent: { label:"Urgent issue", phone:"+91 99300 44556", answers:{ name:"Rahul Verma", phone:"+91 99300 44556", tried:"Tried calling the usual number twice", urgency:"Urgent — today", neededBy:"Today" } },
   returning: { label:"Returning caller", phone:"+91 98111 22233", answers:{ tried:"Finished the earlier steps", urgency:"Routine", neededBy:"This week" } },
-  faq: { label:"Just asking", phone:"+91 98111 33344", answers:{ name:"Info caller" } }
+  faq: { label:"Just asking", phone:"+91 98111 33344", answers:{ name:"Info caller" } },
+  sales: { label:"Sales caller", phone:"+91 90000 22222", answers:{ name:"Sales caller" } },
+  tollfree: { label:"Toll-free caller", phone:"1800 123 4567", answers:{ name:"Toll-free caller" } }
 };
 function S(){ return STRINGS[state.business.language] || STRINGS.en; }
 function toast(msg, withUndo){
@@ -457,7 +926,14 @@ function undoCancel(){
 }
 function speak(text){
   const tg = $("voiceToggle"); if(!tg || !tg.checked) return;
-  try{ const u = new SpeechSynthesisUtterance(text); u.lang = state.business.language==="hi" ? "hi-IN" : "en-IN"; u.rate = 1.02; speechSynthesis.cancel(); speechSynthesis.speak(u); }catch(e){}
+  try{ const u = new SpeechSynthesisUtterance(text);
+    u.lang = state.business.language==="hi" ? "hi-IN" : state.business.language==="es" ? "es-ES" : "en-IN";
+    const vs = VOICE_STYLES.find(v=>v.id===state.business.voiceStyle) || VOICE_STYLES[0];
+    u.pitch = vs.pitch; u.rate = vs.rate;
+    const voices = speechSynthesis.getVoices ? speechSynthesis.getVoices() : [];
+    const match = voices.find(v=>v.lang && v.lang.toLowerCase().startsWith(u.lang.slice(0,2)));
+    if(match) u.voice = match;
+    speechSynthesis.cancel(); speechSynthesis.speak(u); }catch(e){}
 }
 function callerByPhone(phone){
   const d = normalizePhone(phone||""); if(!d) return null;
@@ -467,10 +943,7 @@ function staffForService(service){
   return eligibleStaff(state.business, service);
 }
 function toneClosing(){ const st = S(); const m = st.closingTone||{}; return m[state.business.tone] || st.closing; }
-function isOutsideHours(now){
-  const m = now.getHours()*60+now.getMinutes();
-  return m < timeToMin(state.business.open) || m >= timeToMin(state.business.close) || (state.business.closedDays||[]).includes(now.getDay());
-}
+function isOutsideHoursNow(now){ return isOutsideHours(state.business, now || new Date()); }
 
 /* ----- rendering ----- */
 function outcomePill(o){ const m = OUTCOMES[o] || {label:o, pill:"pill-callback"}; return '<span class="pill '+m.pill+'">'+esc(m.label)+"</span>"; }
@@ -611,10 +1084,7 @@ function showCallerDetail(key, keep){
   });
   $("forgetCaller").addEventListener("click", (ev)=>{
     askConfirm("Forget "+c.name+"?", "Their logs are anonymised, their appointments cancelled and removed, and the directory entry deleted. This cannot be undone.", ()=>{
-      state.logs.forEach(l=>{ if(!l.anonymous && normalizePhone(l.phone||"")===key){ l.anonymous = true; l.callerName = null; l.phone = null; l.consent = false; l.transcript = []; l.reason = "Not recorded"; l.tried = ""; l.urgency = ""; l.neededBy = ""; l.summary = "Caller record erased at their request. No details retained."; } });
-      state.appointments = state.appointments.filter(a=>normalizePhone(a.phone||"")!==key);
-      state.callbacks = state.callbacks.filter(cb=>normalizePhone(cb.phone||"")!==key);
-      state.callers = state.callers.filter(x=>normalizePhone(x.phone)!==key);
+      forgetCaller(state, key);
       selectedCallerKey = null; saveState(); renderAll(); toast("Caller forgotten.");
     }, ev.currentTarget);
   });
@@ -648,6 +1118,8 @@ function renderSetup(){
   ];
   const pct = Math.round(items.filter(i=>i.done).length/items.length*100);
   $("setupProgress").style.width = pct+"%"; $("setupPct").textContent = pct+"%";
+  const qs = $("quickStartList");
+  if(qs) qs.innerHTML = quickStartItems(state).map(i=>'<li class="'+(i.done?"setup-done":"")+'"><span aria-hidden="true">'+(i.done?"✓":"○")+"</span> <strong>"+esc(i.label)+"</strong>"+(i.done?"":' — <span class="helper">'+esc(i.hint)+"</span>")+"</li>").join("");
   $("setupList").innerHTML = items.map(i=>'<li class="'+(i.done?"setup-done":"")+'"><span aria-hidden="true">'+(i.done?"✓":"○")+"</span> <strong>"+esc(i.label)+"</strong>"+(i.done?"":' — <span class="helper">'+esc(i.hint)+"</span>")+"</li>").join("");
 }
 function renderBusiness(){
@@ -662,8 +1134,33 @@ function renderBusiness(){
   $("brandSub").textContent = b.name+" — AI receptionist demo";
   document.querySelectorAll('input[name="closedDay"]').forEach(cb=>{ cb.checked = (b.closedDays||[]).includes(Number(cb.value)); });
   renderStaffEditor(); renderServicesEditor(); renderApptFormOptions(); renderCallbackFormMin();
-  $("outsideNote").hidden = !isOutsideHours(new Date());
-  $("outsideNote").textContent = isOutsideHours(new Date()) ? "Right now: outside hours for "+b.name+"." : "";
+  $("outsideNote").hidden = !isOutsideHoursNow(new Date());
+  $("outsideNote").textContent = isOutsideHoursNow(new Date()) ? "Right now: outside hours for "+b.name+"." : "";
+  const setIfIdle = (id,v)=>{ const el=$(id); if(el && document.activeElement!==el) el.value = v==null?"":v; };
+  const setCheck = (id,v)=>{ const el=$(id); if(el) el.checked = !!v; };
+  setIfIdle("bizPronunciation", b.pronunciation); setIfIdle("bizEmail", b.email); setIfIdle("bizOverview", b.overview);
+  setIfIdle("bizServiceAreas", (b.serviceAreas||[]).join(", ")); setIfIdle("bizAltGreeting", b.altGreeting);
+  setIfIdle("bizAgentName", b.agentName);
+  setCheck("bizAltAllDay", b.altGreetingAllDay); setCheck("bizDisclaimer", b.disclaimerOn);
+  setCheck("bizAskName", b.askName!==false); setCheck("bizAskSpell", b.askSpellName);
+  setCheck("bizCollectEmail", b.collectEmail); setCheck("bizOverflow", b.overflowOnly);
+  const voiceSel = $("bizVoice");
+  if(voiceSel && !voiceSel.options.length) voiceSel.innerHTML = VOICE_STYLES.map(v=>'<option value="'+esc(v.id)+'">'+esc(v.label)+"</option>").join("");
+  if(voiceSel) voiceSel.value = b.voiceStyle || "warm-female";
+  const dh = $("dayHoursEditor");
+  if(dh && document.activeElement && !dh.contains(document.activeElement)){
+    const names = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+    dh.innerHTML = names.map((nm,d)=>{ const h = b.dayHours ? (b.dayHours[d]||b.dayHours[String(d)]||{}) : {};
+      return '<div class="day-hours-row"><span>'+nm+'</span>'
+      + '<label class="sr-only" for="dh-open-'+d+'">'+nm+' opens</label><input id="dh-open-'+d+'" type="time" value="'+esc(h.open||"")+'">'
+      + '<label class="sr-only" for="dh-close-'+d+'">'+nm+' closes</label><input id="dh-close-'+d+'" type="time" value="'+esc(h.close||"")+'">'
+      + '<label class="voice-toggle"><input type="checkbox" id="dh-closed-'+d+'"'+(h.closed?" checked":"")+'><span>Closed</span></label></div>'; }).join("");
+  }
+  const draftStatus = $("draftStatus");
+  if(draftStatus){
+    draftStatus.textContent = state.draft ? "Unpublished draft saved "+new Date(state.draft.savedAt).toLocaleString("en-IN")+". The live business is unchanged until you publish." : "No unpublished draft.";
+    $("draftPublish").hidden = !state.draft; $("draftDiscard").hidden = !state.draft;
+  }
 }
 function renderStaffEditor(){
   $("staffList").innerHTML = state.business.staff.map((s,i)=>'<div class="editor-row"><label class="sr-only" for="staff-name-'+i+'">Staff name</label><input id="staff-name-'+i+'" class="staff-name" data-i="'+i+'" value="'+esc(s.name)+'" maxlength="40"><label class="sr-only" for="staff-role-'+i+'">Role</label><input id="staff-role-'+i+'" class="staff-role" data-i="'+i+'" value="'+esc(s.role||"")+'" maxlength="40"><button type="button" class="btn btn-danger-quiet staff-remove" data-i="'+i+'">Remove</button></div>').join("");
@@ -691,7 +1188,7 @@ function renderROI(){
   const r = roiEstimate(Number($("roiMissed").value)||0, Number($("roiValue").value)||0);
   $("roiResult").textContent = "At risk: ₹"+r.monthlyAtRisk.toLocaleString("en-IN")+" per month. FrontDesk AI at ₹2,999/mo pays for itself with about "+r.bookingsNeeded+" recovered booking(s) a month. Illustrative scenario — your numbers will differ.";
 }
-function renderAll(){ renderStats(); renderCallbacks(); renderLogs(); renderAppointments(); renderDirectory(); renderAnalytics(); renderSetup(); renderBusiness(); }
+function renderAll(){ renderStats(); renderCallbacks(); renderLogs(); renderAppointments(); renderDirectory(); renderAnalytics(); renderSetup(); renderBusiness(); renderV3(); }
 
 /* ----- confirm modal with focus trap ----- */
 let modalFocusables = [];
@@ -748,7 +1245,24 @@ function startTimer(){
 function stopTimer(){ clearInterval(callTimer); callTimer = null; clearTimeout(agentTimer); }
 
 function showRing(){
-  if(call) return;
+  if(call) return false;
+  const prePersona = pendingPersona ? PERSONAS[pendingPersona] : null;
+  const prePhone = prePersona ? prePersona.phone : ($("customPhone").value.trim() || "+91 90000 00000");
+  const chk = spamCheck(state, prePhone);
+  if(chk.action==="reject"){
+    const log = buildLogEntry({data:{consent:false, phone:prePhone}, transcript:[], appointment:null}, "rejected", "no", 0);
+    state.logs.push(log);
+    pushNotification(state, {channel:"call", summary:log.summary, spam:log.spam}, new Date());
+    saveState(); renderAll();
+    const out = $("callOutcome"); out.hidden = false;
+    out.innerHTML = '<h2 tabindex="-1" id="outcomeHeading">Call blocked before answering</h2><p>'+esc(maskPhone(prePhone))+" was rejected ("+esc(chk.reason)+"). No minutes used, and the attempt is in the inbox tagged spam.</p>"
+      + '<div class="appt-actions"><button type="button" class="btn btn-primary" id="outcomeDone">Done</button></div>';
+    $("callIdle").hidden = true; $("ringPanel").hidden = true;
+    const h = $("outcomeHeading"); if(h) h.focus();
+    $("outcomeDone").addEventListener("click", ()=>{ out.hidden = true; $("callIdle").hidden = false; });
+    toast("Blocked caller rejected. No minutes used.");
+    return false;
+  }
   const persona = pendingPersona ? PERSONAS[pendingPersona] : null;
   const customPhone = $("customPhone").value.trim();
   const phone = persona ? persona.phone : (customPhone || "+91 90000 00000");
@@ -756,12 +1270,13 @@ function showRing(){
   $("ringPanel").hidden = false;
   $("ringCaller").textContent = "Incoming call from "+maskPhone(phone)+(persona ? " ("+persona.label+")" : "");
   window._ringPhone = phone;
+  return true;
 }
 function declineCall(){ $("ringPanel").hidden = true; $("callIdle").hidden = false; toast("Demo call declined. No log was created."); }
 function answerCall(){
   callGen++;
   const phone = window._ringPhone || "+91 90000 00000";
-  const afterHours = $("afterHoursToggle").checked || isOutsideHours(new Date());
+  const afterHours = $("afterHoursToggle").checked || isOutsideHoursNow(new Date());
   const known = callerByPhone(phone);
   call = { step:"start", data:{ callerName:"", phone, service:"", tried:"", urgency:"", neededBy:"", consent:false, staffId:null, staffName:"", extra:"" },
     persona: pendingPersona, appointment:null, known, afterHours, consentAttempts:0, transcript:[], startedAt:new Date().toISOString(), faqOnly:false };
@@ -772,8 +1287,8 @@ function answerCall(){
   state.setup.callSimulated = true; saveState(); renderSetup();
   const b = state.business, st = S();
   if(b.type==="clinic") addMsg("system", st.emergency);
-  if(afterHours){ agentSay(st.closedGreeting(b), "greeting (after-hours)"); }
-  else agentSay(st.greeting(b, b.tone), "greeting");
+  if(b.overflowOnly && !afterHours) addMsg("system", "Overflow mode: in the live product your team rings first and the agent answers only if they are busy. This simulation assumes the team is busy.");
+  agentSay(greetingFor(b, st, {afterHours}), afterHours ? "greeting (after-hours)" : "greeting");
   setTimeout(()=>{
     if(!call) return;
     if(known && known.consentOnFile===false){
@@ -784,6 +1299,10 @@ function answerCall(){
       call.data.callerName = known.name; call.knownConsent = true; call.step = "consent-known";
       agentSay(st.knownConsent(known.name.split(" ")[0]), "consent re-confirmation");
       setChips([{label:"Yes, that's fine", value:"yes"},{label:"No, don't use them", value:"no"}]);
+    } else if(call.persona==="sales"){
+      call.preConsent = true; call.step = "sales-pitch";
+      agentSay(st.disclosure+" "+st.askIntent, "intent");
+      setChips([{label:"We sell discounted software subscriptions for clinics", value:"We sell discounted software subscriptions for clinics"}]);
     } else {
       // Unknown caller: intent first. FAQ needs no consent; booking / speak-to-team ask consent next.
       call.preConsent = true;
@@ -842,12 +1361,23 @@ function showConfirmPreview(){
 function hideTransferPanel(){ $("transferPanel").hidden = true; }
 function showBriefingAndTransfer(){
   const d = call.data;
-  agentSay(S().transferLine, "briefing the team");
+  const sc = pickTransferScenario(state, new Date());
+  call.transferScenario = sc; call.transferAttempts = call.transferAttempts || [];
+  if(sc && sc.type==="cold"){
+    agentSay("Connecting you straight through to "+sc.name+".", "cold transfer (simulated)");
+  } else if(sc && sc.type==="waterfall"){
+    call.waterfallIndex = 0;
+    agentSay("Let me try the "+sc.name+" team for you. I will check in while it rings.", "waterfall transfer (simulated)");
+    addMsg("system", "Waterfall: trying "+maskPhone(sc.numbers[0])+" (30s ring, simulated). One transfer attempt per call.");
+  } else {
+    agentSay(S().transferLine, "briefing the team");
+  }
   if(!d.consent){
     $("briefingBody").innerHTML = "<dt>Caller</dt><dd>Anonymous caller — consent declined, no details</dd><dt>Phone</dt><dd>Not recorded</dd><dt>Needs</dt><dd>Speak to the team</dd>";
   } else {
   $("briefingBody").innerHTML = "<dt>Caller</dt><dd>"+esc(d.callerName||"Caller")+"</dd><dt>Phone</dt><dd>"+esc(d.phone||"")+"</dd><dt>Needs</dt><dd>"+esc(d.service||d.intent||"")+"</dd><dt>Already tried</dt><dd>"+esc(d.tried||"—")+"</dd><dt>Urgency</dt><dd>"+esc(d.urgency||"—")+"</dd><dt>Needed by</dt><dd>"+esc(d.neededBy||"—")+"</dd>"+(call.appointment?"<dt>Booked</dt><dd>"+esc(call.appointment.time+" on "+call.appointment.date)+"</dd>":"");
   }
+  if(sc) $("briefingBody").innerHTML += "<dt>Transfer</dt><dd>"+esc(sc.name)+" · "+esc(sc.type)+(sc.collectFirst?"":" · details not collected first")+"</dd>";
   $("briefingCard").hidden = false;
   $("briefingTitle").focus && $("briefingTitle").focus();
   scrollToEl($("briefingCard"));
@@ -861,6 +1391,13 @@ function finishCall(outcome, handedOff){
   const log = buildLogEntry(call, outcome, handedOff, durationSec);
   const summary = log.summary;
   state.logs.push(log);
+  pushNotification(state, {channel:"call", summary:log.summary, spam:log.spam}, new Date());
+  if(outcome==="message" && d.consent && validPhone(d.phone||"")){
+    const due = new Date(Date.now()+2*3600000);
+    call.callbackDue = due.toISOString();
+    state.callbacks.push({id:"cb-"+Date.now(), callerName:d.callerName||"Caller", phone:d.phone,
+      reason:(d.scenarioName||d.service||"Message")+" — follow up", due:due.toISOString(), status:"open", sample:false, createdAt:new Date().toISOString()});
+  }
   if(d.consent && d.phone && normalizePhone(d.phone)){
     let entry = callerByPhone(d.phone);
     if(!entry){ entry = { name:d.callerName||"Caller", phone:formatPhone(d.phone), note:"", consentOnFile:true }; state.callers.push(entry); }
@@ -898,7 +1435,7 @@ function faqAnswer(topic){
 function goIntent(){
   call.step = "intent";
   agentSay(S().askIntent, "intent");
-  setChips([ {label:"Book an appointment", value:"__intent_book__"}, {label:"Ask a question (fees / hours / address)", value:"__intent_faq__"}, {label:"Speak to the team", value:"__intent_transfer__"}, {label:"It's urgent \u2014 connect me", value:"__intent_urgent__"} ]);
+  setChips([ {label:"Book an appointment", value:"__intent_book__"}, {label:"Ask a question (fees / hours / address)", value:"__intent_faq__"}, {label:"Leave a message", value:"__intent_message__"}, {label:"Speak to the team", value:"__intent_transfer__"}, {label:"It's urgent \u2014 connect me", value:"__intent_urgent__"} ]);
 }
 function goConsent(after){
   call.afterIntent = after; call.step = "consent"; call.consentAttempts = 0;
@@ -959,6 +1496,25 @@ function submitAnswer(raw){
   err.hidden = true;
   const step = call.step;
   if(value==="__continue__"){ addMsg("caller","Continue."); showBriefingAndTransfer(); return; }
+  if(step==="sales-pitch"){
+    addMsg("caller", value);
+    if(state.spam.detectSales && isSalesText(value)){
+      agentSay("Thank you, we are not looking to buy anything today. Goodbye.", "spam — politely ended");
+      setTimeout(()=>{ if(call) finishCall("spam","no"); }, 700);
+    } else goIntent();
+    return;
+  }
+  if(step==="spell"){ addMsg("caller", value); call.data.spelling = value; goPhoneStep(); return; }
+  if(step==="email"){
+    if(value!=="__skip_email__"){ call.data.email = value; addMsg("caller", value); } else addMsg("caller","Skip email.");
+    afterPhoneStep(); return;
+  }
+  if(step==="scenario-q"){
+    addMsg("caller", value);
+    call.scenarioAnswers.push(call.scenario.questions[call.scenarioIndex]+" "+value);
+    call.scenarioIndex++;
+    askScenarioQuestion(); return;
+  }
   if(step==="consent" || step==="consent-known"){
     addMsg("caller", value);
     const parsed = parseConsent(value);
@@ -972,14 +1528,23 @@ function submitAnswer(raw){
     if(call.knownConsent && !call.data.callerName) call.data.callerName = call.known.name;
     const after = call.afterIntent; call.afterIntent = null;
     if(after==="urgent") goUrgentTransfer();
+    else if(after==="scenario") startScenarioFlow();
     else if(after==="book") startBooking();
     else if(after==="transfer"){ call.data.service = call.data.service || "Speak to the team"; showBriefingAndTransfer(); }
     else goIntent();
     return;
   }
   if(step==="intent" || value.startsWith("__intent_")){
-    addMsg("caller", value.startsWith("__intent_") ? (value==="__intent_book__"?"Book an appointment":value==="__intent_faq__"?"Ask a question":value==="__intent_urgent__"?"It's urgent — connect me":"Speak to the team") : value);
-    if(value==="__intent_urgent__" || isUrgentText(value)){
+    addMsg("caller", value.startsWith("__intent_") ? (value==="__intent_book__"?"Book an appointment":value==="__intent_faq__"?"Ask a question":value==="__intent_message__"?"Leave a message":value==="__intent_urgent__"?"It's urgent — connect me":"Speak to the team") : value);
+    if(state.spam.detectSales && isSalesText(value)){
+      agentSay("Thank you, we are not looking to buy anything today. Goodbye.", "spam — politely ended");
+      setTimeout(()=>{ if(call) finishCall("spam","no"); }, 700); return;
+    }
+    const matchedScenario = !value.startsWith("__intent_") ? matchScenario(state.scenarios, value) : null;
+    if(value==="__intent_message__" || matchedScenario){
+      call.scenario = matchedScenario || state.scenarios.find(x=>x.enabled!==false) || null;
+      if(call.preConsent){ goConsent("scenario"); } else startScenarioFlow();
+    } else if(value==="__intent_urgent__" || isUrgentText(value)){
       call.data.urgency = "Urgent — today";
       if(call.preConsent){ goConsent("urgent"); } else goUrgentTransfer();
     } else if(value==="__intent_book__" || /book/i.test(value)){
@@ -993,15 +1558,30 @@ function submitAnswer(raw){
     return;
   }
   if(step==="faq" || value.startsWith("__faq__:")){
+    const custom = !value.startsWith("__faq__:") ? matchFaq(state.knowledge.faqs, value) : null;
     const topic = value.startsWith("__faq__:") ? value.slice(8) : (/hour|open|close|timing/i.test(value)?"hours":/address|where|location/i.test(value)?"address":/document|bring|paper/i.test(value)?"documents":"fees");
-    call.data.faqTopic = topic; addMsg("caller", topic);
-    agentSay(faqAnswer(topic), "answer");
+    call.data.faqTopic = custom ? custom.q : topic; addMsg("caller", value.startsWith("__faq__:") ? topic : value);
+    agentSay(custom ? custom.a : faqAnswer(topic), "answer");
     call.step = "faq-more";
     setTimeout(()=>{ if(call) agentSay(st.faqMore, "anything else"); }, 600);
-    setChips([{label:"Book an appointment", value:"__intent_book__"},{label:"Speak to the team", value:"__intent_transfer__"},{label:"That's all, thanks", value:"__faq_done__"}]);
+    const dirLink = state.textLinks[0];
+    setChips([{label:"Book an appointment", value:"__intent_book__"},{label:"Speak to the team", value:"__intent_transfer__"}]
+      .concat(dirLink?[{label:"Text me the "+dirLink.topic+" link", value:"__textlink__"}]:[])
+      .concat([{label:"That's all, thanks", value:"__faq_done__"}]));
     return;
   }
   if(step==="faq-more"){
+    if(value==="__textlink__"){
+      const link = matchTextLink(state.textLinks, "directions") || state.textLinks[0];
+      addMsg("caller","Text me the link, please.");
+      if(link){
+        call.data.textedLink = link.url;
+        addMsg("system", "Simulated text to caller: "+link.topic+" — "+link.url+" (not sent in this demo)");
+        agentSay("Done — I will text you the "+link.topic+" link. (Simulated here; nothing was sent.)", "link texted (simulated)");
+        recordTextedLink(link.topic, link.url);
+      }
+      return;
+    }
     if(value==="__faq_done__"){ addMsg("caller","That's all, thanks."); agentSay(toneClosing(), "closing"); finishCall("info","no"); return; }
     if(value.startsWith("__faq__:")){ call.step = "faq"; submitAnswer(value); return; }
     if(value==="__intent_book__"){ addMsg("caller","Book an appointment"); if(call.preConsent){ goConsent("book"); } else startBooking(); return; }
@@ -1009,15 +1589,15 @@ function submitAnswer(raw){
     addMsg("caller", value); return;
   }
   if(step==="name"){
-    call.data.callerName = value; addMsg("caller", value); call.step = "phone";
-    agentSay(st.phoneFromLine(maskPhone(call.data.phone))+" "+st.askPhone(value.split(" ")[0]), "phone");
-    const p = call.persona?PERSONAS[call.persona]:null;
-    setChips([{label:"Use "+maskPhone(call.data.phone), value:call.data.phone}].concat(p&&p.answers.phone&&p.answers.phone!==call.data.phone?[{label:p.answers.phone, value:p.answers.phone}]:[]));
-    return;
+    call.data.callerName = value; addMsg("caller", value);
+    if(state.business.askSpellName){ call.step = "spell"; agentSay("Could you spell your name for our records?", "spell name"); setChips([{label:value.split("").join("-"), value:value.split("").join("-")}]); return; }
+    goPhoneStep(); return;
   }
   if(step==="phone"){
     if(!validPhone(value)){ err.hidden = false; err.textContent = "That phone number doesn't look right. Enter a 10-digit Indian mobile, for example +91 98200 12345."; return; }
-    call.data.phone = formatPhone(value); addMsg("caller", value); if(call.flow==="urgent"){ showBriefingAndTransfer(); } else goService(); return;
+    call.data.phone = formatPhone(value); addMsg("caller", value);
+    if(state.business.collectEmail){ call.step = "email"; agentSay("And an email for the confirmation? You can skip this.", "email"); setChips([{label:"Skip email", value:"__skip_email__"}]); return; }
+    afterPhoneStep(); return;
   }
   if(step==="service"){ call.data.service = value; addMsg("caller", value); goStaff(); return; }
   if(step==="staff"){
@@ -1029,7 +1609,20 @@ function submitAnswer(raw){
   if(step==="extra"){ call.data.extra = value; addMsg("caller", value); goTried(); return; }
   if(step==="tried"){ call.data.tried = value; addMsg("caller", value); goUrgency(); return; }
   if(step==="urgency"){ call.data.urgency = value; addMsg("caller", value); afterUrgency(); return; }
-  if(step==="neededby"){ call.data.neededBy = value; addMsg("caller", value); showSlotPicker(); call.step = "slot"; return; }
+  if(step==="neededby"){
+    call.data.neededBy = value; addMsg("caller", value);
+    if(state.business.appointmentMode==="link"){
+      const link = state.textLinks.find(l=>l.topic.toLowerCase()==="booking");
+      const url = link ? link.url : "your-website.example/book";
+      call.data.textedLink = url;
+      addMsg("system", "Simulated text to caller: Book your "+(call.data.service||"appointment")+" here: "+url+" (not sent in this demo)");
+      agentSay("I will text you the booking link. Pick a time that suits you and you will get a confirmation. (Simulated here; nothing was sent.)", "booking link texted (simulated)");
+      recordTextedLink("booking", url);
+      setTimeout(()=>{ if(call) finishCall("message","no"); }, 700);
+      return;
+    }
+    showSlotPicker(); call.step = "slot"; return;
+  }
   if(step==="confirm"){
     if(value==="__book__"){ addMsg("caller","Yes, book it."); confirmBooking(); return; }
     if(value==="__reslot__"){ addMsg("caller","Pick a different slot."); showSlotPicker(); call.step = "slot"; return; }
@@ -1070,6 +1663,9 @@ function autoplayStep(){
     }
     else if(step==="confirm") submitAnswer("__book__");
     else if(step==="resolution"){ submitAnswer("transfer"); autoplayStep(); return; }
+    else if(step==="scenario-q"){ submitAnswer("This week is fine"); }
+    else if(step==="spell"){ submitAnswer(call.data.callerName||"Caller"); }
+    else if(step==="email"){ submitAnswer("__skip_email__"); }
     else if(step==="transfer"){ ownerAnswers(); stopAutoplay(); return; }
     else { stopAutoplay(); return; }
     autoplayStep();
@@ -1079,18 +1675,34 @@ function startAutoplay(){
   if(call) return;
   pendingPersona = "new";
   document.querySelectorAll(".persona-btn").forEach(b=>{ const on = b.dataset.persona==="new"; b.classList.toggle("is-selected", on); b.setAttribute("aria-pressed", String(on)); });
-  showRing(); answerCall();
+  if(showRing()===false) return; answerCall();
   autoplay = { gen: callGen, timer: null };
   $("stopAutoplay").hidden = false; $("watchCall").hidden = true;
   autoplayStep();
 }
 function ownerAnswers(){
   if(!call) return;
+  const sc = call.transferScenario;
+  if(sc && sc.type==="waterfall"){
+    call.transferAttempts = waterfallPlan(sc, call.waterfallIndex||0).filter(a=>a.result!=="not-tried");
+  } else if(sc){
+    call.transferAttempts = [{number:sc.numbers[0]||"", ringSeconds:0, result:"answered"}];
+  }
+  addMsg("system", "Recording stops at transfer handoff. The rest of the conversation is between the caller and the team.");
   agentSay(toneClosing(), "transferred");
   finishCall("transferred", "yes");
 }
 function ownerNoAnswer(){
   if(!call) return;
+  const sc = call.transferScenario;
+  if(sc && sc.type==="waterfall" && (call.waterfallIndex||0) < Math.min(5, sc.numbers.length)-1){
+    call.waterfallIndex = (call.waterfallIndex||0)+1;
+    addMsg("system", "No answer. Waterfall: trying "+maskPhone(sc.numbers[call.waterfallIndex])+" next (30s ring, simulated).");
+    agentSay("Still trying for you — one moment.", "waterfall check-in");
+    return;
+  }
+  if(sc && sc.type==="waterfall") call.transferAttempts = waterfallPlan(sc, null);
+  else if(sc) call.transferAttempts = [{number:sc.numbers[0]||"", ringSeconds:30, result:"no-answer"}];
   const st = S();
   const usablePhone = !!call.data.consent && validPhone(call.data.phone||"");
   if(!usablePhone){
@@ -1105,6 +1717,525 @@ function ownerNoAnswer(){
   agentSay(st.noAnswerOpener+" "+st.callbackPromise, "callback promised");
   setTimeout(()=>{ if(call) finishCall("callback","no"); }, 700);
 }
+
+/* ----- v3 surfaces ----- */
+function goPhoneStep(){
+  const st = S(); call.step = "phone";
+  agentSay(st.phoneFromLine(maskPhone(call.data.phone))+" "+st.askPhone((call.data.callerName||"there").split(" ")[0]), "phone");
+  const p = call.persona?PERSONAS[call.persona]:null;
+  const chips = isTollFree(call.data.phone)
+    ? [{label:"Use +91 98200 12345 instead", value:"+91 98200 12345"}]
+    : [{label:"Use "+maskPhone(call.data.phone), value:call.data.phone}].concat(p&&p.answers.phone&&p.answers.phone!==call.data.phone?[{label:p.answers.phone, value:p.answers.phone}]:[]);
+  setChips(chips);
+}
+function afterPhoneStep(){
+  if(call.flow==="urgent"){ showBriefingAndTransfer(); return; }
+  if(call.scenario){ askScenarioQuestion(); return; }
+  goService();
+}
+function startScenarioFlow(){
+  if(!call.scenario) call.scenario = state.scenarios.find(x=>x.enabled!==false) || null;
+  call.scenarioIndex = 0; call.scenarioAnswers = [];
+  call.data.scenarioName = call.scenario ? call.scenario.name : "Message";
+  if(state.business.askName!==false && !call.data.callerName){
+    call.step = "name"; agentSay(S().askName, "name");
+    const p = call.persona?PERSONAS[call.persona]:null;
+    setChips(p&&p.answers.name?[{label:p.answers.name, value:p.answers.name}]:[]);
+    return;
+  }
+  if(!call.data.callerName) call.data.callerName = "Caller";
+  goPhoneStep();
+}
+function askScenarioQuestion(){
+  const sc = call.scenario;
+  if(!sc || call.scenarioIndex >= sc.questions.length){
+    call.data.scenarioAnswers = call.scenarioAnswers;
+    agentSay("Thank you. I have noted that for the team, and they will call you back.", "message taken");
+    setTimeout(()=>{ if(call) finishCall("message","no"); }, 700);
+    return;
+  }
+  call.step = "scenario-q";
+  agentSay(sc.questions[call.scenarioIndex], "scenario: "+sc.name);
+  setChips([{label:"This week is fine", value:"This week is fine"},{label:"It is urgent", value:"It is urgent"}]);
+}
+function recordTextedLink(topic, url){
+  const conv = { id:"conv-"+Date.now(), channel:"text", at:new Date().toISOString(),
+    name:call&&call.data.callerName?call.data.callerName:"Caller", phone:call?call.data.phone:"",
+    summary:"Simulated text: "+topic+" link ("+url+"). Not sent in this demo.", outcome:"info", spam:false, sample:false, humanTakeover:false,
+    messages:[{who:"agent", text:"Here is the "+topic+" link: "+url}] };
+  state.conversations.push(conv);
+  pushNotification(state, {channel:"text", summary:conv.summary, spam:false}, new Date());
+  saveState();
+}
+function listItem(title, sub, actions){
+  return '<div class="list-item"><div><strong>'+esc(title)+"</strong>"+(sub?'<span class="helper">'+esc(sub)+"</span>":"")+'</div><div class="appt-actions">'+(actions||"")+"</div></div>";
+}
+let pendingParsed = null, widgetConvId = null;
+
+function renderSampleCalls(){
+  const wrap = $("sampleCalls"); if(!wrap || wrap.dataset.done) return; wrap.dataset.done = "1";
+  wrap.innerHTML = SAMPLE_CALLS.map(sc=>'<article class="sample-card"><h3>'+esc(sc.title)+'</h3><p class="helper">'+esc(sc.scenario)+"</p>"
+    + "<ol>"+sc.lines.map(l=>"<li><strong>"+esc(l[0])+":</strong> "+esc(l[1])+"</li>").join("")+"</ol>"
+    + '<button type="button" class="btn btn-secondary sample-play" data-id="'+esc(sc.id)+'">Play sample</button></article>').join("");
+  wrap.querySelectorAll(".sample-play").forEach(b=>b.addEventListener("click", ()=>{
+    const sc = SAMPLE_CALLS.find(x=>x.id===b.dataset.id); if(!sc) return;
+    const tg = $("voiceToggle");
+    if(tg && tg.checked){ sc.lines.forEach(l=>speak(l[1])); toast("Playing sample with your browser voice."); }
+    else toast("Turn on “Read agent lines aloud” in the simulator to hear this sample. The script is shown on the card.");
+  }));
+}
+function renderKnowledge(){
+  const k = state.knowledge;
+  $("sourceList").innerHTML = k.sources.length ? k.sources.map(src=>
+    listItem(src.label, src.type+" · last trained "+new Date(src.lastTrainedAt||src.addedAt).toLocaleString("en-IN"),
+      '<button type="button" class="btn btn-secondary src-refresh" data-id="'+esc(src.id)+'">Refresh</button>'
+      + '<button type="button" class="btn btn-danger-quiet src-remove" data-id="'+esc(src.id)+'">Remove</button>')).join("")
+    : '<p class="helper">No training sources yet. Paste profile text above to add one.</p>';
+  document.querySelectorAll(".src-refresh").forEach(b=>b.addEventListener("click", ()=>{
+    const r = refreshKnowledge(state, b.dataset.id, new Date());
+    if(r.ok){ saveState(); renderKnowledge(); toast("Source marked refreshed. Live re-reading happens in the VPS phase."); }
+    else toast("Refresh is limited to once per 24 hours. Next refresh after "+new Date(r.nextAt).toLocaleString("en-IN")+". The agent keeps using the current knowledge meanwhile.");
+  }));
+  document.querySelectorAll(".src-remove").forEach(b=>b.addEventListener("click", ()=>{
+    state.knowledge.sources = state.knowledge.sources.filter(x=>x.id!==b.dataset.id); saveState(); renderKnowledge(); toast("Training source removed.");
+  }));
+  $("pageList").innerHTML = k.pages.length ? k.pages.map(pg=>
+    listItem(pg.title||pg.url, pg.url,
+      '<label class="voice-toggle"><input type="checkbox" class="page-toggle" data-id="'+esc(pg.id)+'"'+(pg.enabled?" checked":"")+'><span>Use page</span></label>'
+      + '<button type="button" class="btn btn-danger-quiet page-remove" data-id="'+esc(pg.id)+'">Remove</button>')).join("")
+    : '<p class="helper">No pages yet. Paste text containing page addresses, or add a website source.</p>';
+  document.querySelectorAll(".page-toggle").forEach(cb=>cb.addEventListener("change", ()=>{
+    const pg = state.knowledge.pages.find(x=>x.id===cb.dataset.id); if(pg){ pg.enabled = cb.checked; saveState(); toast(cb.checked?"Page will be used.":"Page ignored by the agent."); }
+  }));
+  document.querySelectorAll(".page-remove").forEach(b=>b.addEventListener("click", ()=>{
+    state.knowledge.pages = state.knowledge.pages.filter(x=>x.id!==b.dataset.id); saveState(); renderKnowledge();
+  }));
+  const notes = $("notesInput"); if(document.activeElement!==notes) notes.value = k.notes||"";
+  $("faqCount").textContent = "("+k.faqs.length+" of 20)";
+  $("faqList").innerHTML = k.faqs.length ? k.faqs.map(f=>
+    listItem(f.q, f.a, '<button type="button" class="btn btn-danger-quiet faq-remove" data-id="'+esc(f.id)+'">Remove</button>')).join("")
+    : '<p class="helper">No custom FAQs yet.</p>';
+  document.querySelectorAll(".faq-remove").forEach(b=>b.addEventListener("click", ()=>{
+    state.knowledge.faqs = state.knowledge.faqs.filter(x=>x.id!==b.dataset.id); saveState(); renderKnowledge();
+  }));
+  const gated = !planLimits(state.plan.id).trainingFiles;
+  $("fileInput").disabled = gated;
+  $("fileList").innerHTML = (gated ? '<p class="gate-note">Training files are a Growth feature in the planned tiers. Switch the demo plan to Growth to try them.</p>' : "")
+    + (k.files.length ? k.files.map(f=>listItem(f.name, f.chars? f.chars+" characters read locally" : "Listed — parsed on the server in the VPS phase",
+      '<button type="button" class="btn btn-danger-quiet file-remove" data-id="'+esc(f.id)+'">Remove</button>')).join("")
+      : '<p class="helper">No training files yet.</p>');
+  document.querySelectorAll(".file-remove").forEach(b=>b.addEventListener("click", ()=>{
+    state.knowledge.files = state.knowledge.files.filter(x=>x.id!==b.dataset.id); saveState(); renderKnowledge();
+  }));
+}
+function renderScenarios(){
+  const gate = canAddScenario(state);
+  $("scenarioCount").textContent = gate.used+" of "+(gate.limit===Infinity?"unlimited":gate.limit)+" scenarios · "+planLimits(state.plan.id).label+" plan";
+  const g = $("scenarioGate");
+  g.hidden = gate.ok;
+  if(!gate.ok) g.textContent = "You have used all "+gate.limit+" message scenarios on the "+planLimits(state.plan.id).label+" plan. Upgrade to add more — in this demo, switch the plan in Usage and plan to keep exploring.";
+  $("scenarioList").innerHTML = state.scenarios.length ? state.scenarios.map(sc=>
+    listItem(sc.name, sc.brief+" Questions: "+sc.questions.join(" / "),
+      '<label class="voice-toggle"><input type="checkbox" class="sc-toggle" data-id="'+esc(sc.id)+'"'+(sc.enabled!==false?" checked":"")+'><span>On</span></label>'
+      + '<button type="button" class="btn btn-danger-quiet sc-remove" data-id="'+esc(sc.id)+'">Remove</button>')).join("")
+    : '<p class="helper">No scenarios yet. Callers who do not match get the standard message: name, phone and reason.</p>';
+  document.querySelectorAll(".sc-toggle").forEach(cb=>cb.addEventListener("change", ()=>{
+    const sc = state.scenarios.find(x=>x.id===cb.dataset.id); if(sc){ sc.enabled = cb.checked; saveState(); }
+  }));
+  document.querySelectorAll(".sc-remove").forEach(b=>b.addEventListener("click", ()=>{
+    state.scenarios = state.scenarios.filter(x=>x.id!==b.dataset.id); saveState(); renderScenarios(); renderSetup();
+  }));
+  $("linkList").innerHTML = state.textLinks.length ? state.textLinks.map(l=>
+    listItem(l.topic, l.url, '<button type="button" class="btn btn-danger-quiet link-remove" data-id="'+esc(l.id)+'">Remove</button>')).join("")
+    : '<p class="helper">No text-a-link topics yet.</p>';
+  document.querySelectorAll(".link-remove").forEach(b=>b.addEventListener("click", ()=>{
+    state.textLinks = state.textLinks.filter(x=>x.id!==b.dataset.id); saveState(); renderScenarios();
+  }));
+  const am = $("apptMode"); if(document.activeElement!==am) am.value = state.business.appointmentMode||"direct";
+}
+function renderTransfers(){
+  const wfGated = !planLimits(state.plan.id).waterfall;
+  const g = $("transferGate");
+  g.hidden = !wfGated;
+  if(wfGated) g.textContent = "Waterfall transfers are a Growth feature in the planned tiers. Warm and cold transfers work on every plan.";
+  const wfOpt = $("trType").querySelector('option[value="waterfall"]'); if(wfOpt) wfOpt.disabled = wfGated;
+  $("transferList").innerHTML = state.transferScenarios.length ? state.transferScenarios.map(sc=>
+    listItem(sc.name+" · "+sc.type, sc.numbers.map(maskPhone).join(", ")+" · "+(sc.from||"00:00")+"–"+(sc.to||"23:59")+(sc.collectFirst?" · collects details first":""),
+      '<label class="voice-toggle"><input type="checkbox" class="tr-toggle" data-id="'+esc(sc.id)+'"'+(sc.enabled!==false?" checked":"")+'><span>On</span></label>'
+      + '<button type="button" class="btn btn-danger-quiet tr-remove" data-id="'+esc(sc.id)+'">Remove</button>')).join("")
+    : '<p class="helper">No transfer scenarios. The agent will take a message instead.</p>';
+  document.querySelectorAll(".tr-toggle").forEach(cb=>cb.addEventListener("change", ()=>{
+    const sc = state.transferScenarios.find(x=>x.id===cb.dataset.id); if(sc){ sc.enabled = cb.checked; saveState(); }
+  }));
+  document.querySelectorAll(".tr-remove").forEach(b=>b.addEventListener("click", ()=>{
+    state.transferScenarios = state.transferScenarios.filter(x=>x.id!==b.dataset.id); saveState(); renderTransfers();
+  }));
+  $("spamBlockTollFree").checked = !!state.spam.blockTollFree;
+  $("spamDetectSales").checked = !!state.spam.detectSales;
+  $("spamBlockedList").innerHTML = state.spam.blocked.length ? state.spam.blocked.map(num=>
+    listItem(maskPhone(num), "Rejected before answering · no minutes used",
+      '<button type="button" class="btn btn-danger-quiet spam-unblock" data-num="'+esc(num)+'">Unblock</button>')).join("")
+    : '<p class="helper">No blocked numbers yet.</p>';
+  document.querySelectorAll(".spam-unblock").forEach(b=>b.addEventListener("click", ()=>{
+    state.spam.blocked = state.spam.blocked.filter(x=>x!==b.dataset.num); saveState(); renderTransfers();
+  }));
+}
+function renderInbox(){
+  const entries = inboxFilter(unifiedInbox(state), $("inboxChannel").value, $("inboxSearch").value, $("inboxSpamOnly").checked);
+  $("inboxEmpty").hidden = entries.length!==0;
+  $("inboxList").innerHTML = entries.slice(0,40).map(e=>{
+    const when = new Date(e.at).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"});
+    const conv = state.conversations.find(c=>c.id===e.id);
+    const takeover = conv ? (conv.humanTakeover
+      ? '<button type="button" class="btn btn-secondary inbox-handback" data-id="'+esc(e.id)+'">Hand back to AI</button>'
+      : '<button type="button" class="btn btn-secondary inbox-join" data-id="'+esc(e.id)+'">Join conversation</button>') : "";
+    const msgs = (e.messages||[]).length ? "<ol>"+e.messages.map(m=>"<li><strong>"+esc(m.who)+":</strong> "+esc(m.text)+"</li>").join("")+"</ol>" : "";
+    return '<div class="list-item"><div><strong>'+esc(e.name||"Conversation")+'</strong>'
+      + '<span class="pill pill-channel">'+esc(e.channel)+"</span> "+(e.spam?'<span class="pill pill-spam">SPAM</span> ':"")
+      + outcomePill(e.outcome||"info")+' <span class="helper">'+esc(when)+(e.sample?" · Sample":"")+(conv&&conv.humanTakeover?" · You have joined — AI paused":"")+(e.channel==="social"?(metaWindowOpen(e,new Date())?" · Reply window open (24h)":" · Reply window closed — reopens on a new message"):"")+"</span>"
+      + '<span class="helper">'+esc(e.summary||"")+"</span>"+msgs+'</div><div class="appt-actions">'+takeover+"</div></div>";
+  }).join("");
+  document.querySelectorAll(".inbox-join").forEach(b=>b.addEventListener("click", ()=>{
+    const c = state.conversations.find(x=>x.id===b.dataset.id); if(!c) return;
+    c.humanTakeover = true; c.messages.push({who:"system", text:"A team member has joined this conversation."});
+    saveState(); renderInbox(); renderWidget(); toast("You joined. The AI is paused for this conversation.");
+  }));
+  document.querySelectorAll(".inbox-handback").forEach(b=>b.addEventListener("click", ()=>{
+    const c = state.conversations.find(x=>x.id===b.dataset.id); if(!c) return;
+    c.humanTakeover = false; c.messages.push({who:"system", text:"The team member left. The AI is answering again."});
+    saveState(); renderInbox(); renderWidget(); toast("Handed back to the AI.");
+  }));
+}
+function renderNotifications(){
+  const n = state.notifications;
+  $("notifRecipients").innerHTML = n.recipients.length ? n.recipients.map(r=>
+    listItem(r.name, [r.email, r.phone?maskPhone(r.phone):""].filter(Boolean).join(" · ")||"No contact details yet",
+      '<button type="button" class="btn btn-danger-quiet rcpt-remove" data-id="'+esc(r.id)+'">Remove</button>')).join("")
+    : '<p class="helper">No recipients. Add who should hear about new conversations.</p>';
+  document.querySelectorAll(".rcpt-remove").forEach(b=>b.addEventListener("click", ()=>{
+    state.notifications.recipients = state.notifications.recipients.filter(x=>x.id!==b.dataset.id); saveState(); renderNotifications();
+  }));
+  $("nchEmail").checked = !!n.channels.email; $("nchSms").checked = !!n.channels.sms; $("nchPush").checked = !!n.channels.push;
+  $("ntyCall").checked = !!n.types.call; $("ntyChat").checked = !!n.types.chat; $("ntyText").checked = !!n.types.text;
+  $("ntySocial").checked = !!n.types.social; $("ntySpam").checked = !!n.types.spam;
+  $("notifFeed").innerHTML = n.feed.length ? n.feed.slice(0,10).map(f=>
+    listItem(f.title, f.summary+" · To: "+(f.recipients.join(", ")||"nobody")+" · Via: "+(f.via.join(", ")||"feed only")+". "+f.delivery)).join("")
+    : '<p class="helper">No notifications yet. Finish a simulated call or send a widget chat.</p>';
+}
+function renderUsage(){
+  const u = usageStatus(state, new Date());
+  $("usageMeter").style.width = u.pct+"%";
+  $("usageText").textContent = u.used+" of about "+u.cap+" planned minutes used this month ("+u.pct+"%). "+u.message
+    + (u.over>0 ? " Overage at planned India rates would be ₹"+u.overageLow+"–₹"+u.overageHigh+"." : "");
+  if(document.activeElement!==$("planSelect")) $("planSelect").value = state.plan.id;
+  if(document.activeElement!==$("regionSelect")) $("regionSelect").value = state.plan.region||"IN";
+  $("annualToggle").checked = !!state.plan.annual;
+  const trial = state.plan.trialEndsAt ? new Date(state.plan.trialEndsAt) : null;
+  $("trialNote").textContent = trial && trial>new Date()
+    ? "Planned 7-day trial with all features would run to "+trial.toLocaleDateString("en-IN")+". Cancel anytime is planned; billing connects in the VPS phase."
+    : "Planned 7-day trial with all features; cancel anytime. Billing connects in the VPS phase.";
+  renderPricing();
+}
+function renderPricing(){
+  const grid = $("pricingGrid"); if(!grid) return;
+  const region = state.plan.region||"IN", annual = !!state.plan.annual;
+  grid.innerHTML = Object.values(PLANS).map(pl=>{
+    let price = region==="IN" ? pl.priceIN : pl.priceUS;
+    if(annual && pl.id==="starter") price = region==="IN" ? "₹29,990/yr" : "$790/yr";
+    const lim = pl.scenarioLimit===Infinity ? "Unlimited message scenarios" : pl.scenarioLimit+" message scenarios";
+    return '<div class="price-box"><h3>'+esc(pl.label)+'</h3><p class="price-big">'+esc(price)+"</p><ul>"
+      + "<li>About "+pl.minutes+" minutes a month</li><li>"+lim+"</li>"
+      + "<li>"+(pl.waterfall?"Warm, cold and waterfall transfers":"Warm and cold transfers")+"</li>"
+      + "<li>"+(pl.textingWidget?"Website chat and texting widget":"Website chat widget")+"</li>"
+      + "<li>Spam blocking and unified inbox</li></ul>"
+      + '<p class="helper">'+esc(pl.note)+"</p></div>";
+  }).join("");
+}
+const INTEGRATIONS = [
+  {group:"Calendars", items:["Google Calendar","Calendly","Acuity","Appointlet","GoHighLevel calendars"]},
+  {group:"CRMs", items:["HubSpot","Zoho CRM","Zoho Bigin","Pipedrive","GoHighLevel","Jobber","Housecall Pro","Workiz","Salesforce","Monday CRM","Freshsales","Insightly","Close","Copper","Nutshell","Capsule","Less Annoying CRM","Keap"]},
+  {group:"Channels and commerce", items:["Zapier","Facebook Messenger","Instagram DMs","Yelp Request-a-Quote","Shopify"]}
+];
+function renderIntegrations(){
+  $("integrationCatalogue").innerHTML = INTEGRATIONS.map(g=>
+    '<div class="catalogue-group"><h3 class="subhead">'+esc(g.group)+'</h3><div class="catalogue-grid">'
+    + g.items.map(name=>'<div class="catalogue-card"><strong>'+esc(name)+'</strong><span class="helper">Not connected in this demo.</span>'
+      + '<button type="button" class="btn btn-secondary" disabled title="Connects with your account in the VPS phase">Connect in VPS phase</button></div>').join("")
+    + "</div></div>").join("");
+  const r = state.integrations.crmRules;
+  $("crmMatch").checked = !!r.matchByPhone; $("crmCreate").checked = !!r.createIfNew;
+  $("crmExSpam").checked = !!r.excludeSpam; $("crmExHang").checked = !!r.excludeHangups; $("crmExNoName").checked = !!r.excludeNoName;
+  const preview = crmLogPreview(state).slice(0,8);
+  $("crmPreview").innerHTML = "<h3 class='subhead'>Simulated CRM log preview</h3>" + (preview.length
+    ? preview.map(row=>listItem(row.caller+" · "+row.action, row.why)).join("")
+    : '<p class="helper">No calls yet to preview.</p>');
+  const latest = unifiedInbox(state)[0];
+  $("zapierPayload").textContent = latest ? JSON.stringify({event:"new_conversation", channel:latest.channel, outcome:latest.outcome,
+    summary:latest.summary, spam:latest.spam, at:latest.at}, null, 2) : "No conversation yet.";
+}
+const FWD_ITEMS = [
+  ["carrier","Confirmed forwarding option with my carrier"],
+  ["number","Forwarding points to the FrontDesk AI number (issued at setup)"],
+  ["mode","Forwarding mode chosen (all calls / overflow / after hours)"],
+  ["test-call","Made a test call from another phone"],
+  ["inbox","Test summary arrived in the inbox"]
+];
+function renderForwarding(){
+  const ac = $("fwdAreaCode"); if(ac && document.activeElement!==ac) ac.value = state.forwarding.areaCode||"";
+  document.querySelectorAll('input[name="fwdMode"]').forEach(r=>{ r.checked = r.value===state.forwarding.mode; });
+  $("fwdChecklist").innerHTML = FWD_ITEMS.map(([key,label])=>
+    '<label class="voice-toggle" style="display:flex;margin-bottom:8px"><input type="checkbox" class="fwd-check" data-key="'+key+'"'
+    +(state.forwarding.checklist[key]?" checked":"")+'><span>'+esc(label)+"</span></label>").join("");
+  document.querySelectorAll(".fwd-check").forEach(cb=>cb.addEventListener("change", ()=>{
+    state.forwarding.checklist[cb.dataset.key] = cb.checked;
+    state.forwarding.testCallDone = !!state.forwarding.checklist["test-call"];
+    saveState(); renderSetup();
+  }));
+}
+function renderTeam(){
+  $("teamList").innerHTML = state.team.map(t=>
+    listItem(t.name+" · "+t.role, t.email||"No email yet",
+      '<button type="button" class="btn btn-danger-quiet team-remove" data-id="'+esc(t.id)+'">Remove</button>')).join("");
+  document.querySelectorAll(".team-remove").forEach(b=>b.addEventListener("click", ()=>{
+    const t = state.team.find(x=>x.id===b.dataset.id);
+    if(t && t.role==="owner" && state.team.filter(x=>x.role==="owner").length<=1){ toast("Keep at least one owner."); return; }
+    state.team = state.team.filter(x=>x.id!==b.dataset.id); saveState(); renderTeam();
+  }));
+  $("acctRecording").checked = !!state.account.recordingOn;
+  $("acctSmsNote").textContent = "SMS compliance verification: "+(state.account.smsCompliance==="verified"?"verified":"not verified yet — completed with your number in the VPS phase")+". Login details are managed with accounts in the VPS phase.";
+}
+function renderWidget(){
+  const w = state.widget;
+  if(document.activeElement!==$("widgetMode")) $("widgetMode").value = w.mode;
+  if(document.activeElement!==$("widgetColour")) $("widgetColour").value = w.colour||"teal";
+  if(document.activeElement!==$("widgetHeading")) $("widgetHeading").value = w.heading||"Chat with us";
+  $("embedSnippet").value = "<script src=\"your-frontdesk-server.example/widget.js\" data-business=\""+state.business.name.replace(/"/g,"")+"\"><\/script>";
+  const wrap = $("widgetWrap");
+  wrap.hidden = w.mode==="off";
+  wrap.dataset.colour = w.colour||"teal";
+  $("widgetBubble").textContent = w.mode==="texting" ? "Text us" : "Chat";
+  $("widgetTitle").textContent = w.heading||"Chat with us";
+  $("widgetModeNote").textContent = w.mode==="texting"
+    ? "Leave your name and number. Simulated here; real SMS connects in the VPS phase."
+    : "Instant answers from "+state.business.name+" knowledge. No contact details needed.";
+  $("widgetForm").hidden = w.mode!=="chat";
+  $("widgetTextingForm").hidden = w.mode!=="texting";
+  const conv = state.conversations.find(c=>c.id===widgetConvId);
+  $("widgetTakeoverNote").hidden = !(conv && conv.humanTakeover);
+}
+function widgetSay(who, text){
+  const li = document.createElement("li");
+  li.className = "msg "+(who==="agent"?"msg-agent":who==="caller"?"msg-caller":"msg-system");
+  li.innerHTML = '<span class="msg-who">'+(who==="agent"?"Agent":who==="caller"?"You":"Note")+"</span>"+esc(text);
+  $("widgetMessages").appendChild(li);
+  $("widgetMessages").scrollTop = $("widgetMessages").scrollHeight;
+}
+function renderV3(){
+  renderSampleCalls(); renderKnowledge(); renderScenarios(); renderTransfers();
+  renderInbox(); renderNotifications(); renderUsage(); renderIntegrations();
+  renderForwarding(); renderTeam(); renderWidget();
+}
+
+/* v3 wiring */
+$("trainParseBtn").addEventListener("click", ()=>{
+  pendingParsed = parseTrainingText($("trainPaste").value);
+  const p = pendingParsed, box = $("trainReview");
+  const rows = [["Business name",p.name],["Phone",p.phone],["Email",p.email],["Address",p.address],
+    ["Hours",p.open&&p.close?p.open+"–"+p.close:""],["Services",p.services.join(", ")],
+    ["FAQs found",String(p.faqs.length)],["Pages found",p.pages.map(x=>x.url).join(", ")]].filter(r=>r[1]);
+  box.hidden = false;
+  box.innerHTML = "<h3>What was found in your text</h3>"
+    + (rows.length ? "<dl>"+rows.map(r=>"<dt>"+esc(r[0])+"</dt><dd>"+esc(r[1])+"</dd>").join("")+"</dl>"
+      + '<button type="button" class="btn btn-primary" id="trainApplyBtn">Apply to my business</button>'
+      : "<p>Nothing recognisable was found. Try labelled lines like “Services: Cleaning, Braces” and “Hours: 9:00 am to 8:00 pm”.</p>");
+  const apply = $("trainApplyBtn");
+  if(apply) apply.addEventListener("click", ()=>{
+    const applied = applyTrainingParse(state, pendingParsed, new Date());
+    saveState(); renderAll();
+    toast("Applied: "+(applied.join(", ")||"nothing new")+". Review Business settings, then publish if you keep a draft.");
+  });
+});
+$("trainUrlBtn").addEventListener("click", ()=>{
+  const url = $("trainUrl").value.trim(); if(!url){ $("trainUrl").focus(); return; }
+  state.knowledge.sources.push({id:"src-"+Date.now(), type:"website", label:url, addedAt:new Date().toISOString(), lastTrainedAt:new Date().toISOString()});
+  if(state.knowledge.pages.length<200 && !state.knowledge.pages.some(x=>x.url===url))
+    state.knowledge.pages.push({id:"page-"+Date.now(), url, title:url, enabled:true});
+  saveState(); renderKnowledge(); toast("Source saved. Reading the live site happens in the VPS phase — paste its text to train here.");
+});
+$("notesSave").addEventListener("click", ()=>{ state.knowledge.notes = $("notesInput").value; saveState(); toast("Knowledge notes saved."); });
+$("faqForm").addEventListener("submit", e=>{
+  e.preventDefault();
+  if(state.knowledge.faqs.length>=20){ toast("FAQ limit reached (20). Remove one to add another."); return; }
+  state.knowledge.faqs.push({id:"faq-"+Date.now(), q:$("faqQ").value.trim(), a:$("faqA").value.trim()});
+  $("faqQ").value=""; $("faqA").value=""; saveState(); renderKnowledge(); toast("FAQ added.");
+});
+$("fileInput").addEventListener("change", e=>{
+  const file = e.target.files && e.target.files[0]; if(!file) return;
+  const isText = /\.(txt|md)$/i.test(file.name);
+  const meta = {id:"file-"+Date.now(), name:file.name, size:file.size, addedAt:new Date().toISOString(), chars:0};
+  if(isText && window.FileReader){
+    const reader = new FileReader();
+    reader.onload = ()=>{
+      const text = String(reader.result||""); meta.chars = text.length;
+      const parsed = parseTrainingText(text);
+      if(parsed.faqs.length) applyTrainingParse(state, {faqs:parsed.faqs, pages:[], services:[]}, new Date());
+      state.knowledge.notes = ((state.knowledge.notes||"")+"\n"+text.slice(0,1000)).trim();
+      state.knowledge.files.push(meta); saveState(); renderKnowledge();
+      toast("File read locally: "+meta.chars+" characters added to knowledge notes.");
+    };
+    reader.readAsText(file);
+  } else {
+    state.knowledge.files.push(meta); saveState(); renderKnowledge();
+    toast("File listed. This type is parsed on the server in the VPS phase — its contents were not learned here.");
+  }
+  e.target.value = "";
+});
+$("scSuggest").addEventListener("click", ()=>{
+  $("scBrief").value = suggestScenarioBrief($("scName").value.trim()||"new caller", state.business);
+  toast("Local suggestion inserted. Edit it before adding.");
+});
+$("scenarioForm").addEventListener("submit", e=>{
+  e.preventDefault();
+  if(!canAddScenario(state).ok){ toast("Scenario limit reached on this plan. Switch the demo plan to add more."); return; }
+  state.scenarios.push({id:"sc-"+Date.now(), name:$("scName").value.trim(), brief:$("scBrief").value.trim(),
+    questions:$("scQuestions").value.split(/\n/).map(x=>x.trim()).filter(Boolean), enabled:true});
+  $("scName").value=""; $("scBrief").value=""; $("scQuestions").value="";
+  saveState(); renderScenarios(); renderSetup(); toast("Message scenario added.");
+});
+$("linkForm").addEventListener("submit", e=>{
+  e.preventDefault();
+  state.textLinks.push({id:"link-"+Date.now(), topic:$("linkTopic").value.trim(), url:$("linkUrl").value.trim()});
+  $("linkTopic").value=""; $("linkUrl").value=""; saveState(); renderScenarios(); toast("Text-a-link topic added.");
+});
+$("apptMode").addEventListener("change", e=>{
+  state.business.appointmentMode = e.target.value; saveState();
+  toast(e.target.value==="link" ? "Callers will be texted a booking link (simulated in calls)." : "Callers book directly in the diary.");
+});
+$("transferForm").addEventListener("submit", e=>{
+  e.preventDefault();
+  if(state.transferScenarios.length>=20){ toast("Transfer scenario limit reached (20)."); return; }
+  const numbers = $("trNumbers").value.split(/\n/).map(x=>x.trim()).filter(Boolean).slice(0,5);
+  if(!numbers.length){ toast("Add at least one number."); return; }
+  const bad = numbers.find(n=>!validPhone(n) && !isTollFree(n));
+  if(bad){ toast("That number does not look valid: "+bad); return; }
+  if($("trType").value==="waterfall" && !planLimits(state.plan.id).waterfall){ toast("Waterfall transfers need the Growth plan in the planned tiers."); return; }
+  const days = Array.from(document.querySelectorAll('input[name="trDay"]:checked')).map(cb=>Number(cb.value));
+  state.transferScenarios.push({id:"tr-"+Date.now(), name:$("trName").value.trim(), numbers:numbers.map(n=>formatPhone(n)||n),
+    type:$("trType").value, days:days.length?days:[0,1,2,3,4,5,6], from:$("trFrom").value||"00:00", to:$("trTo").value||"23:59",
+    collectFirst:$("trCollect").checked, enabled:true});
+  $("trName").value=""; $("trNumbers").value=""; saveState(); renderTransfers(); toast("Transfer scenario added.");
+});
+$("spamBlockTollFree").addEventListener("change", e=>{ state.spam.blockTollFree = e.target.checked; saveState(); toast(e.target.checked?"Toll-free callers will be rejected before answering.":"Toll-free callers will ring through."); });
+$("spamDetectSales").addEventListener("change", e=>{ state.spam.detectSales = e.target.checked; saveState(); });
+$("spamForm").addEventListener("submit", e=>{
+  e.preventDefault();
+  const num = $("spamBlockInput").value.trim(); if(!num) return;
+  if(!validPhone(num) && !isTollFree(num)){ toast("That number does not look valid."); return; }
+  state.spam.blocked.push(formatPhone(num)||num); $("spamBlockInput").value="";
+  saveState(); renderTransfers(); toast("Number blocked.");
+});
+$("inboxSearch").addEventListener("input", renderInbox);
+$("inboxChannel").addEventListener("change", renderInbox);
+$("inboxSpamOnly").addEventListener("change", renderInbox);
+$("rcptForm").addEventListener("submit", e=>{
+  e.preventDefault();
+  state.notifications.recipients.push({id:"rcpt-"+Date.now(), name:$("rcptName").value.trim(), email:$("rcptEmail").value.trim(), phone:$("rcptPhone").value.trim()});
+  $("rcptName").value=""; $("rcptEmail").value=""; $("rcptPhone").value="";
+  saveState(); renderNotifications(); toast("Recipient added.");
+});
+[["nchEmail","channels","email"],["nchSms","channels","sms"],["nchPush","channels","push"],
+ ["ntyCall","types","call"],["ntyChat","types","chat"],["ntyText","types","text"],["ntySocial","types","social"],["ntySpam","types","spam"]
+].forEach(([id,group,key])=>{ $(id).addEventListener("change", e=>{ state.notifications[group][key] = e.target.checked; saveState(); }); });
+$("planSelect").addEventListener("change", e=>{ state.plan.id = e.target.value;
+  if(!planLimits(state.plan.id).textingWidget && state.widget.mode==="texting"){ state.widget.mode = "chat"; toast("Website texting needs Growth, so the widget switched back to chat."); }
+  saveState(); renderAll(); toast("Demo plan: "+planLimits(state.plan.id).label+". Gating updated everywhere."); });
+$("regionSelect").addEventListener("change", e=>{ state.plan.region = e.target.value; saveState(); renderUsage(); });
+$("annualToggle").addEventListener("change", e=>{ state.plan.annual = e.target.checked; saveState(); renderUsage(); });
+$("widgetMode").addEventListener("change", e=>{
+  if(e.target.value==="texting" && !planLimits(state.plan.id).textingWidget){
+    toast("Website texting is a Growth feature in the planned tiers. Switch the demo plan to try it.");
+    e.target.value = state.widget.mode; return;
+  }
+  state.widget.mode = e.target.value; saveState(); renderWidget(); renderSetup();
+});
+$("widgetColour").addEventListener("change", e=>{ state.widget.colour = e.target.value; saveState(); renderWidget(); });
+$("widgetHeading").addEventListener("input", e=>{ state.widget.heading = e.target.value; saveState(); $("widgetTitle").textContent = e.target.value||"Chat with us"; });
+$("embedCopy").addEventListener("click", async ()=>{ try{ await navigator.clipboard.writeText($("embedSnippet").value); toast("Snippet copied. It goes live with your server in the VPS phase."); }catch(err){ toast("Copy failed — select the snippet manually."); } });
+$("widgetBubble").addEventListener("click", ()=>{
+  const box = $("widgetPanelBox"); const open = box.hidden;
+  box.hidden = !open; $("widgetBubble").setAttribute("aria-expanded", String(open));
+  if(open){ renderWidget(); if(!$("widgetMessages").children.length) widgetSay("agent", "Hello, "+state.business.name+". Ask me about fees, hours or booking."); $("widgetInput").focus(); }
+});
+$("widgetClose").addEventListener("click", ()=>{ $("widgetPanelBox").hidden = true; $("widgetBubble").setAttribute("aria-expanded","false"); $("widgetBubble").focus(); });
+$("widgetForm").addEventListener("submit", e=>{
+  e.preventDefault();
+  const text = $("widgetInput").value.trim(); if(!text) return;
+  $("widgetInput").value = "";
+  widgetSay("caller", text);
+  let conv = state.conversations.find(c=>c.id===widgetConvId);
+  if(!conv){
+    conv = {id:"conv-"+Date.now(), channel:"chat", at:new Date().toISOString(), name:"Website visitor", phone:"",
+      summary:"Website chat: "+text, outcome:"info", spam:false, sample:false, humanTakeover:false, messages:[]};
+    state.conversations.push(conv); widgetConvId = conv.id;
+    pushNotification(state, {channel:"chat", summary:conv.summary, spam:false}, new Date());
+  }
+  conv.messages.push({who:"caller", text});
+  if(conv.humanTakeover){
+    widgetSay("system", "A team member has joined — your message is with them. The AI is paused.");
+  } else {
+    const answer = widgetAnswer(state, text);
+    conv.messages.push({who:"agent", text:answer});
+    setTimeout(()=>widgetSay("agent", answer), 250);
+  }
+  saveState(); renderInbox(); renderNotifications();
+});
+$("widgetTextingForm").addEventListener("submit", e=>{
+  e.preventDefault();
+  const res = captureWidgetTexting(state, {name:$("wtName").value, phone:$("wtPhone").value, message:$("wtMessage").value}, new Date());
+  if(!res.ok){ toast(res.reason==="phone" ? "That mobile number does not look valid." : "Please add your name."); return; }
+  pushNotification(state, {channel:"text", summary:res.conversation.summary, spam:false}, new Date());
+  saveState(); renderAll();
+  widgetSay("system", "Thanks, "+res.conversation.name+". Your message is in the inbox and a callback is queued. Real SMS connects in the VPS phase.");
+  toast("Texting request captured in the inbox.");
+});
+[["crmMatch","matchByPhone"],["crmCreate","createIfNew"],["crmExSpam","excludeSpam"],["crmExHang","excludeHangups"],["crmExNoName","excludeNoName"]
+].forEach(([id,key])=>{ $(id).addEventListener("change", e=>{ state.integrations.crmRules[key] = e.target.checked; saveState(); renderIntegrations(); }); });
+$("orderForm").addEventListener("submit", e=>{
+  e.preventDefault();
+  const v = $("orderVerify").value.trim();
+  const input = {orderNo:$("orderNo").value.trim()};
+  if(v.includes("@")) input.email = v; else if(validPhone(v)) input.phone = v; else input.pin = v;
+  const r = verifyOrderLookup(state.commerce.sampleOrders, input);
+  $("orderResult").textContent = r.ok ? r.status : "We could not verify that order. Check the order number and the phone, email or PIN on the order. A name alone never counts.";
+});
+document.querySelectorAll('input[name="fwdMode"]').forEach(r=>r.addEventListener("change", ()=>{
+  state.forwarding.mode = r.value;
+  if(r.value==="after-hours") state.business.overflowOnly = false;
+  saveState(); toast("Forwarding mode saved for setup.");
+}));
+$("fwdAreaCode").addEventListener("change", e=>{ state.forwarding.areaCode = e.target.value.trim(); saveState(); toast("Area-code preference saved. No number is reserved in this demo."); });
+$("teamForm").addEventListener("submit", e=>{
+  e.preventDefault();
+  state.team.push({id:"team-"+Date.now(), name:$("teamName").value.trim(), email:$("teamEmail").value.trim(), role:$("teamRole").value});
+  $("teamName").value=""; $("teamEmail").value=""; saveState(); renderTeam(); toast("Team member added. Their login arrives with accounts in the VPS phase.");
+});
+$("acctRecording").addEventListener("change", e=>{ state.account.recordingOn = e.target.checked; saveState(); });
+function collectDraftSnapshot(){
+  const snap = JSON.parse(JSON.stringify(state.business));
+  snap.name = $("bizName").value.trim() || snap.name;
+  snap.open = $("bizOpen").value || snap.open; snap.close = $("bizClose").value || snap.close;
+  snap.fees = $("bizFees").value.trim(); snap.address = $("bizAddress").value.trim();
+  snap.documents = $("bizDocuments").value.trim(); snap.greeting = $("bizGreeting").value.trim();
+  snap.tone = $("bizTone").value; snap.language = $("bizLanguage").value;
+  snap.pronunciation = $("bizPronunciation").value.trim(); snap.email = $("bizEmail").value.trim();
+  snap.overview = $("bizOverview").value.trim(); snap.altGreeting = $("bizAltGreeting").value.trim();
+  snap.serviceAreas = $("bizServiceAreas").value.split(",").map(x=>x.trim()).filter(Boolean);
+  return snap;
+}
+$("draftSave").addEventListener("click", ()=>{ saveDraft(state, collectDraftSnapshot(), new Date()); saveState(); renderBusiness(); toast("Draft saved. The live business is unchanged until you publish."); });
+$("draftPublish").addEventListener("click", ()=>{ const r = publishDraft(state); if(r.ok){ saveState(); renderAll(); toast("Draft published. The agent now uses these settings."); } });
+$("draftDiscard").addEventListener("click", ()=>{ discardDraft(state); saveState(); renderBusiness(); toast("Draft discarded."); });
+
 
 /* ----- wiring ----- */
 function download(name, content, type){
@@ -1172,7 +2303,19 @@ $("bizForm").addEventListener("submit", e=>{
   const typeVal = $("bizType").value;
   if(typeVal in TEMPLATES && typeVal !== state.business.type){ applyTemplate(typeVal, e.submitter); return; }
   const closedDays = Array.from(document.querySelectorAll('input[name="closedDay"]:checked')).map(cb=>Number(cb.value));
+  const dayHours = {}; let anyDayHours = false;
+  for(let d=0; d<7; d++){
+    const o = $("dh-open-"+d) ? $("dh-open-"+d).value : "", c = $("dh-close-"+d) ? $("dh-close-"+d).value : "";
+    const closed = $("dh-closed-"+d) ? $("dh-closed-"+d).checked : false;
+    if(o || c || closed){ anyDayHours = true; dayHours[d] = {open:o||open, close:c||close, closed}; }
+  }
   Object.assign(state.business, { name, type:typeVal, open, close, closedDays,
+    pronunciation:$("bizPronunciation").value.trim(), email:$("bizEmail").value.trim(), overview:$("bizOverview").value.trim(),
+    serviceAreas:$("bizServiceAreas").value.split(",").map(x=>x.trim()).filter(Boolean),
+    altGreeting:$("bizAltGreeting").value.trim(), altGreetingAllDay:$("bizAltAllDay").checked, disclaimerOn:$("bizDisclaimer").checked,
+    agentName:$("bizAgentName").value.trim(), voiceStyle:$("bizVoice").value,
+    askName:$("bizAskName").checked, askSpellName:$("bizAskSpell").checked, collectEmail:$("bizCollectEmail").checked,
+    overflowOnly:$("bizOverflow").checked, dayHours: anyDayHours ? dayHours : null,
     breakStart: $("bizBreakStart").value||null, breakEnd: $("bizBreakEnd").value||null,
     horizon: Number($("bizHorizon").value)||7, fees: $("bizFees").value.trim(), address: $("bizAddress").value.trim(),
     documents: $("bizDocuments").value.trim(), greeting: $("bizGreeting").value.trim(), tone: $("bizTone").value,
@@ -1284,6 +2427,7 @@ document.addEventListener("keydown", e=>{
     if(!$("helpModal").hidden) closeHelp();
     if(!$("briefingCard").hidden) $("briefingCard").hidden = true;
     $("searchResults").hidden = true;
+    const wp = $("widgetPanelBox"); if(wp && !wp.hidden){ wp.hidden = true; $("widgetBubble").setAttribute("aria-expanded","false"); $("widgetBubble").focus(); }
     return;
   }
   if(!$("confirmModal").hidden) return;
@@ -1299,6 +2443,7 @@ document.addEventListener("keydown", e=>{
 document.documentElement.dataset.theme = state.theme || "light";
 if(!storageOK) showStorageBanner();
 if(loadNotice==="reset") showResetBanner();
+if(loadNotice==="migrated"){ const mb=$("migratedBanner"); if(mb) mb.hidden=false; }
 saveState();
 renderAll(); renderROI();
 $("simLanguage").value = state.business.language || "en";
